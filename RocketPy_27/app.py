@@ -43,7 +43,8 @@ except ImportError:
 from class_structure import Structure, read_structure
 from class_propellant import Propellant, read_propellant
 from class_parameters import Parameters, read_parameters
-from mc_runner import run_simulation
+from concurrent.futures import ProcessPoolExecutor  # gère l'équipe de workers
+from mc_runner import run_simulation, run_one       # run_one = un tir
 
 st.set_page_config(
     page_title="ERT Flight Simulator",
@@ -1230,40 +1231,40 @@ def render_monte_carlo(default_structure, default_propellant, default_parameters
         runs = []
         n_failed = 0
         progress = st.progress(0.0, text="Simulations Monte Carlo en cours...")
+                # ---------- 1. PRÉPARER : aucun vol n'est calculé ici ----------
+        jobs = []   # ce qu'il faut simuler
+        infos = []  # ce qui a été tiré, pour les tableaux et graphes
         for i in range(int(n_runs)):
-            struct_i, prop_i, params_i, wind_profile_i, offsets = apply_mc_perturbation(
-                base_structure,
-                base_propellant,
-                base_parameters,
-                selected,
-                grids,
-                wind_base_speed,
-                rng,
+            # tire les variations de ce vol
+            s, p, q, wind, offsets = apply_mc_perturbation(
+                base_structure, base_propellant, base_parameters,
+                selected, grids, wind_base_speed, rng,
             )
-            try:
-                res = run_simulation(
-                    struct_i,
-                    prop_i,
-                    params_i,
-                    work_dir="mc_output",
-                    draw_rocket=False,
-                    wind_profile=wind_profile_i,
-                    cd_factor=struct_i.drag_coeff_rocket / base_structure.drag_coeff_rocket,
-                )
-                # Vitesse de vent AU SOL (première couche du profil, alt=0),
-                # utilisée pour colorer la trajectoire — pas le max sur tout
-                # le profil, qui dépasserait presque toujours le seuil vu le
-                # nombre de couches d'altitude tirées indépendamment.
-                ground_wind_i = wind_profile_i[0][1]
-                runs.append(
-                    {"offsets": offsets, "wind_speed": ground_wind_i, "result": res}
-                )
-            except Exception:  # noqa: BLE001
-                n_failed += 1
-            progress.progress(
-                (i + 1) / int(n_runs),
-                text=f"Simulations Monte Carlo en cours... ({i + 1}/{int(n_runs)})",
-            )
+            # ajoute la commande à la pile : (numéro, valeurs)
+            jobs.append((i, dict(
+                struct=s, prop=p, params=q,
+                work_dir="mc_output",
+                wind_profile=wind,
+                # 1.05 = courbe de traînée +5 %
+                cd_factor=s.drag_coeff_rocket / base_structure.drag_coeff_rocket,
+            )))
+            # wind[0][1] = vitesse du vent au sol
+            infos.append({"offsets": offsets, "wind_speed": wind[0][1]})
+
+        # ---------- 2. SIMULER en parallèle ----------
+        # un cœur logique reste libre pour l'ordinateur
+        n_workers = max(1, (os.cpu_count() or 2) - 1)
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            # pool.map distribue les jobs et rend les résultats dans l'ordre
+            for i, res in enumerate(pool.map(run_one, jobs)):
+                # ---------- 3. RANGER ----------
+                if res is None:
+                    n_failed += 1  # tir raté
+                else:
+                    # infos[i] et res concernent le même vol
+                    runs.append({**infos[i], "result": res})
+                # avance la barre de progression
+                progress.progress((i + 1) / len(jobs), text=f"{i + 1}/{len(jobs)}")
         progress.empty()
 
         baseline_result = None
