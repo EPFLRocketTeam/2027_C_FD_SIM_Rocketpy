@@ -8,8 +8,16 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 
 
-def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False,
-                   wind_profile=None, cd_factor=1.0, run_id=""):  # vide = comme avant
+def run_simulation(
+    struct,
+    prop,
+    params,
+    work_dir="mc_output",
+    draw_rocket=False,
+    wind_profile=None,
+    cd_factor=1.0,
+    run_id="",
+):  # vide = comme avant
     version = params.version.strip()
     folder = HERE / work_dir / version / run_id  # sous-dossier propre au tir
     overrides = {

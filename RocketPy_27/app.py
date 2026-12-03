@@ -44,7 +44,7 @@ from class_structure import Structure, read_structure
 from class_propellant import Propellant, read_propellant
 from class_parameters import Parameters, read_parameters
 from concurrent.futures import ProcessPoolExecutor  # gère l'équipe de workers
-from mc_runner import run_simulation, run_one       # run_one = un tir
+from mc_runner import run_simulation, run_one  # run_one = un tir
 
 st.set_page_config(
     page_title="ERT Flight Simulator",
@@ -1233,23 +1233,36 @@ def render_monte_carlo(default_structure, default_propellant, default_parameters
         runs = []
         n_failed = 0
         progress = st.progress(0.0, text="Simulations Monte Carlo en cours...")
-                # ---------- 1. PRÉPARER : aucun vol n'est calculé ici ----------
-        jobs = []   # ce qu'il faut simuler
+        # ---------- 1. PRÉPARER : aucun vol n'est calculé ici ----------
+        jobs = []  # ce qu'il faut simuler
         infos = []  # ce qui a été tiré, pour les tableaux et graphes
         for i in range(int(n_runs)):
             # tire les variations de ce vol
             s, p, q, wind, offsets = apply_mc_perturbation(
-                base_structure, base_propellant, base_parameters,
-                selected, grids, wind_base_speed, rng,
+                base_structure,
+                base_propellant,
+                base_parameters,
+                selected,
+                grids,
+                wind_base_speed,
+                rng,
             )
             # ajoute la commande à la pile : (numéro, valeurs)
-            jobs.append((i, dict(
-                struct=s, prop=p, params=q,
-                work_dir="mc_output",
-                wind_profile=wind,
-                # 1.05 = courbe de traînée +5 %
-                cd_factor=s.drag_coeff_rocket / base_structure.drag_coeff_rocket,
-            )))
+            jobs.append(
+                (
+                    i,
+                    dict(
+                        struct=s,
+                        prop=p,
+                        params=q,
+                        work_dir="mc_output",
+                        wind_profile=wind,
+                        # 1.05 = courbe de traînée +5 %
+                        cd_factor=s.drag_coeff_rocket
+                        / base_structure.drag_coeff_rocket,
+                    ),
+                )
+            )
             # wind[0][1] = vitesse du vent au sol
             infos.append({"offsets": offsets, "wind_speed": wind[0][1]})
 
