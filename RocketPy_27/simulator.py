@@ -18,7 +18,7 @@ it.
 #
 # Example: create a directory named "v1" containing a copy of the template,
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
-FILE = "TEMPLATE_SIM/TEMPLATE_SIM.xlsx"  # CHANGE : path to your working Excel file.
+FILE = "simu.xlsx"  # CHANGE : path to your working Excel file.
 
 
 # ============================================================
