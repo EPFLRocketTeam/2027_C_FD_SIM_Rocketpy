@@ -175,6 +175,8 @@ prop = read_propellant(FILE)
 params = read_parameters(FILE)
 
 # Structure
+drag_coeff_rocket        = struct.drag_coeff_rocket
+
 mode_CoM = struct.mode_CoM
 mode_Inertia = struct.mode_Inertia
 l_center_of_mass = struct.l_center_of_mass
@@ -2000,6 +2002,8 @@ if not np.isclose(
 # ============================================================
 # Rocket
 # ============================================================
+
+'''
 firehorn2 = Rocket(
     radius=r_rocket,
     mass=m_dry,
@@ -2009,6 +2013,20 @@ firehorn2 = Rocket(
     center_of_mass_without_motor=z_cm,
     coordinate_system_orientation="tail_to_nose",
 )
+'''
+
+# old version
+firehorn2 = Rocket(
+    radius=r_rocket,
+    mass=m_dry,
+    inertia=(Ix, Iy, Iz),
+    power_off_drag=drag_coeff_rocket,
+    power_on_drag=drag_coeff_rocket,
+    center_of_mass_without_motor=z_cm,
+    coordinate_system_orientation="tail_to_nose",
+)
+# end old version
+
 
 
 firehorn2.add_cm_eccentricity(x=0, y=y_cm)
