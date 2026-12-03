@@ -171,7 +171,9 @@ class PlotPanel(ttk.Frame):
         max_velocity = max(abs(v) for v in results["velocity"])
         max_acceleration = max(abs(a) for a in results["acceleration"])
         text_content.append(f"Max Velocity: {max_velocity:.2f} m/s")
-        text_content.append(f"Max Acceleration: {max_acceleration/9.81:.2f} g")
+        text_content.append(
+            f"Max Acceleration: {max_acceleration/results.get('gravity', 9.81):.2f} g"
+        )
 
         text_content.append(f"Final Altitude: {results['altitude'][-1]:.2f} m")
         text_content.append(f"Max Altitude: {max(results['altitude']):.2f} m")
@@ -255,7 +257,9 @@ class PlotPanel(ttk.Frame):
         num_vels = len(velocities)
 
         # Generate colormap (green to red)
-        colormap = cm.get_cmap("RdYlGn_r")  # Reversed RdYlGn: green (low) to red (high)
+        colormap = plt.get_cmap(
+            "RdYlGn_r"
+        )  # Reversed RdYlGn: green (low) to red (high)
         colors = [colormap(i) for i in np.linspace(0, 1, num_vels)]
 
         # Plot each drift line with corresponding color
@@ -357,7 +361,8 @@ class PlotPanel(ttk.Frame):
             # Plot acceleration on second y-axis
             ax2 = ax1.twinx()
             color = "tab:blue"
-            acceleration_g = [acc / 9.81 for acc in results["acceleration"]]
+            g = results.get("gravity", 9.81)
+            acceleration_g = [acc / g for acc in results["acceleration"]]
             line = ax2.plot(
                 results["time"],
                 acceleration_g,

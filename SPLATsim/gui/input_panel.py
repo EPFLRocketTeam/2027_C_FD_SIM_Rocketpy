@@ -5,6 +5,38 @@ import xml.dom.minidom
 
 from .widgets import ParameterFrame
 
+# Single source of truth for default UI values (used at startup and on reset).
+DEFAULTS = {
+    # Rocket
+    "rocket_mass": 83.0,
+    "rocket_diameter": 1.0,
+    "rocket_drag_coeff": 1.5,
+    # Parachute
+    "parachute_diameter": 5.0,
+    "opening_time": 7.0,
+    "reefing_ratio": 0.25,
+    "spill_hole_diameter": 1.0,
+    "open_cd": 1.7,
+    "reefing_fit_slope": 1.43,
+    "reefing_fit_offset": -0.12,
+    # Environment
+    "air_density": 1.124,
+    "gravity": 9.81,
+    # Flight
+    "sim_type": "Single Event",
+    "first_altitude": 3000.0,
+    "second_altitude": 400.0,
+    "reefed": True,
+    "launch_angle": 90.0,
+    # Simulation
+    "time_step": 0.001,
+    "max_time": 300.0,
+    # Wind drift
+    "max_drift_velocity": 20.0,
+    "drift_velocity_step": 2.0,
+    "drift_time_step": 1.0,
+}
+
 
 class InputPanel(ttk.Frame):
     """Panel containing all parameter input widgets"""
@@ -18,31 +50,45 @@ class InputPanel(ttk.Frame):
     def setup_variables(self):
         """Initialize all tkinter variables"""
         # Rocket parameters
-        self.rocket_mass = tk.DoubleVar(value=83.0)
-        self.rocket_diameter = tk.DoubleVar(value=1.0)
-        self.rocket_drag_coeff = tk.DoubleVar(value=1.5)
+        self.rocket_mass = tk.DoubleVar()
+        self.rocket_diameter = tk.DoubleVar()
+        self.rocket_drag_coeff = tk.DoubleVar()
 
         # Parachute parameters
-        self.parachute_diameter = tk.DoubleVar(value=5.0)
-        self.opening_time = tk.DoubleVar(value=7)
-        self.reefing_ratio = tk.DoubleVar(value=0.25)
-        self.spill_hole_diameter = tk.DoubleVar(value=1.0)
-        self.open_cd = tk.DoubleVar(value=1.7)
+        self.parachute_diameter = tk.DoubleVar()
+        self.opening_time = tk.DoubleVar()
+        self.reefing_ratio = tk.DoubleVar()
+        self.spill_hole_diameter = tk.DoubleVar()
+        self.open_cd = tk.DoubleVar()
+        self.reefing_fit_slope = tk.DoubleVar()
+        self.reefing_fit_offset = tk.DoubleVar()
 
         # Environment parameters
-        self.air_density = tk.DoubleVar(value=1.124)
-        self.gravity = tk.DoubleVar(value=9.81)
+        self.air_density = tk.DoubleVar()
+        self.gravity = tk.DoubleVar()
 
         # Flight Variables
-        self.sim_type = tk.StringVar(value="Single Event")
-        self.first_altitude = tk.DoubleVar(value=3000.0)
-        self.second_altitude = tk.DoubleVar(value=400.0)
-        self.reefed = tk.BooleanVar(value=True)
-        self.launch_angle = tk.DoubleVar(value=90.0)
+        self.sim_type = tk.StringVar()
+        self.first_altitude = tk.DoubleVar()
+        self.second_altitude = tk.DoubleVar()
+        self.reefed = tk.BooleanVar()
+        self.launch_angle = tk.DoubleVar()
 
         # Simulation parameters
-        self.time_step = tk.DoubleVar(value=0.001)
-        self.max_time = tk.DoubleVar(value=300.0)
+        self.time_step = tk.DoubleVar()
+        self.max_time = tk.DoubleVar()
+
+        # Wind drift parameters
+        self.max_drift_velocity = tk.DoubleVar()
+        self.drift_velocity_step = tk.DoubleVar()
+        self.drift_time_step = tk.DoubleVar()
+
+        self.load_defaults()
+
+    def load_defaults(self):
+        """Set every tkinter variable to its value in DEFAULTS"""
+        for name, value in DEFAULTS.items():
+            getattr(self, name).set(value)
 
     def setup_ui(self):
         """Setup the user interface"""
@@ -74,6 +120,10 @@ class InputPanel(ttk.Frame):
             "Spill Hole Diameter (m):", self.spill_hole_diameter
         )
         self.parachute_frame.add_parameter("Open Cd:", self.open_cd)
+        self.parachute_frame.add_parameter("Reefing Fit Slope:", self.reefing_fit_slope)
+        self.parachute_frame.add_parameter(
+            "Reefing Fit Offset:", self.reefing_fit_offset
+        )
 
     def setup_environment_parameters(self):
         """Setup environment parameter inputs"""
@@ -119,6 +169,9 @@ class InputPanel(ttk.Frame):
 
         self.sim_frame.add_parameter("Time Step (s):", self.time_step)
         self.sim_frame.add_parameter("Max Time (s):", self.max_time)
+        self.sim_frame.add_parameter("Max Wind Speed (m/s):", self.max_drift_velocity)
+        self.sim_frame.add_parameter("Wind Speed Step (m/s):", self.drift_velocity_step)
+        self.sim_frame.add_parameter("Drift Time Step (s):", self.drift_time_step)
 
     def setup_import_export_buttons(self):
         """Setup import/export buttons"""
@@ -156,6 +209,8 @@ class InputPanel(ttk.Frame):
                 "reefing_ratio": self.reefing_ratio.get(),
                 "spill_hole_diameter": self.spill_hole_diameter.get(),
                 "opening_time": self.opening_time.get(),
+                "reefing_fit_slope": self.reefing_fit_slope.get(),
+                "reefing_fit_offset": self.reefing_fit_offset.get(),
             },
             "environment": {
                 "air_density": self.air_density.get(),
@@ -169,6 +224,9 @@ class InputPanel(ttk.Frame):
                 "time_step": self.time_step.get(),
                 "max_time": self.max_time.get(),
                 "reefed": self.reefed.get(),
+                "max_drift_velocity": self.max_drift_velocity.get(),
+                "drift_velocity_step": self.drift_velocity_step.get(),
+                "drift_time_step": self.drift_time_step.get(),
             },
         }
 
@@ -197,6 +255,10 @@ class InputPanel(ttk.Frame):
                 self.spill_hole_diameter.set(parachute["spill_hole_diameter"])
             if "opening_time" in parachute:
                 self.opening_time.set(parachute["opening_time"])
+            if "reefing_fit_slope" in parachute:
+                self.reefing_fit_slope.set(parachute["reefing_fit_slope"])
+            if "reefing_fit_offset" in parachute:
+                self.reefing_fit_offset.set(parachute["reefing_fit_offset"])
 
         # Set environment parameters
         if "environment" in params:
@@ -222,6 +284,11 @@ class InputPanel(ttk.Frame):
                 self.max_time.set(sim["max_time"])
             if "reefed" in sim:
                 self.reefed.set(sim["reefed"])
+            if "launch_angle" in sim:
+                self.launch_angle.set(sim["launch_angle"])
+            for key in ("max_drift_velocity", "drift_velocity_step", "drift_time_step"):
+                if key in sim:
+                    getattr(self, key).set(sim[key])
 
     def export_parameters(self):
         """Export all parameters to XML file"""
@@ -343,6 +410,12 @@ class InputPanel(ttk.Frame):
                 "Reefed parachute diameter is smaller than spill hole diameter"
             )
 
+        # Validate environment parameters
+        if self.air_density.get() <= 0:
+            errors.append("Air density must be positive")
+        if self.gravity.get() <= 0:
+            errors.append("Gravity must be positive (enter its magnitude)")
+
         # Validate simulation parameters
         if self.first_altitude.get() <= 0:
             errors.append("First event altitude must be positive")
@@ -359,5 +432,11 @@ class InputPanel(ttk.Frame):
             errors.append("Time step must be positive")
         if self.max_time.get() <= 0:
             errors.append("Max time must be positive")
+        if self.max_drift_velocity.get() < 0:
+            errors.append("Max wind speed must be non-negative")
+        if self.drift_velocity_step.get() <= 0:
+            errors.append("Wind speed step must be positive")
+        if self.drift_time_step.get() < self.time_step.get():
+            errors.append("Drift time step must be at least the simulation time step")
 
         return errors

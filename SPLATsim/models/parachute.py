@@ -10,12 +10,17 @@ class ParachuteModel(ABC):
         reefing_ratio=None,
         spill_hole_diameter=None,
         opening_time=8,
+        reefing_fit_slope=1.43,
+        reefing_fit_offset=-0.12,
     ):
         self.projected_diameter = projected_diameter
         self.open_Cd = open_Cd
         self.reefing_ratio = reefing_ratio
         self.spill_hole_diameter = spill_hole_diameter
         self.opening_time = opening_time
+        # Empirical fit: drag-area ratio = slope * reefing_ratio + offset
+        self.reefing_fit_slope = reefing_fit_slope
+        self.reefing_fit_offset = reefing_fit_offset
 
     @property
     @abstractmethod
@@ -62,4 +67,5 @@ class HemisphericalParachute(ParachuteModel):
     @property
     def drag_area_ratio(self):
         if self.reefing_ratio is not None:
-            return 1.43 * self.reefing_ratio - 0.12  # found empirically
+            # found empirically, coefficients are configurable from the UI
+            return self.reefing_fit_slope * self.reefing_ratio + self.reefing_fit_offset

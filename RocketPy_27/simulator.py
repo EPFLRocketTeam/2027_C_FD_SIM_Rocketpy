@@ -32,6 +32,7 @@ sys.path.append(os.path.join(os.getcwd(), "..", "Excel"))
 
 import csv
 import math
+import subprocess
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Button
@@ -54,6 +55,33 @@ from rocketpy import (
     MassBasedTank,
     Function,
 )
+
+# ============================================================
+# SPLATsim (parachute recovery simulator)
+# ============================================================
+SPLATSIM_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "SPLATsim"
+)
+_splatsim_process = None
+
+
+def launch_splatsim(_event=None):
+    """Open the SPLATsim window in its own process (one instance at a time)."""
+    global _splatsim_process
+    if _splatsim_process is not None and _splatsim_process.poll() is None:
+        print("SPLATsim est déjà ouvert.")
+        return
+
+    main_py = os.path.join(SPLATSIM_DIR, "main.py")
+    if not os.path.exists(main_py):
+        print(f"SPLATsim introuvable : {main_py}")
+        return
+
+    # SPLATsim loads its modules and assets relative to its own folder.
+    _splatsim_process = subprocess.Popen(
+        [sys.executable, main_py], cwd=os.path.abspath(SPLATSIM_DIR)
+    )
+    print("SPLATsim s'ouvre dans une nouvelle fenêtre.")
 
 
 class FigureNavigator:
@@ -87,11 +115,8 @@ class FigureNavigator:
 
     def show_first_figure(self):
         """Open the persistent viewer with the first generated plot."""
-        if not self.figures:
-            return
-
         self.images = [self._capture_figure(figure) for figure in self.figures]
-        viewer_size = self.figures[0].get_size_inches()
+        viewer_size = self.figures[0].get_size_inches() if self.figures else (9, 5)
         for figure in self.figures:
             plt.close(figure)
 
@@ -99,7 +124,17 @@ class FigureNavigator:
         self.viewer_figure, self.viewer_axes = plt.subplots(figsize=viewer_size)
         self.viewer_axes.set_position([0.02, 0.09, 0.96, 0.89])
         self.viewer_axes.axis("off")
-        self.image_artist = self.viewer_axes.imshow(self.images[self.current_index])
+        if self.images:
+            self.image_artist = self.viewer_axes.imshow(self.images[self.current_index])
+        else:
+            # No plot requested: keep the window so the SPLATsim button is reachable.
+            self.viewer_axes.text(
+                0.5, 0.5, "Aucun graphique généré", ha="center", va="center"
+            )
+
+        splatsim_axes = self.viewer_figure.add_axes([0.03, 0.015, 0.14, 0.045])
+        splatsim_button = Button(splatsim_axes, "SPLATsim")
+        splatsim_button.on_clicked(launch_splatsim)
 
         previous_axes = self.viewer_figure.add_axes([0.67, 0.015, 0.14, 0.045])
         next_axes = self.viewer_figure.add_axes([0.83, 0.015, 0.14, 0.045])
@@ -107,7 +142,12 @@ class FigureNavigator:
         next_button = Button(next_axes, "Next →")
         previous_button.on_clicked(lambda _event: self.show_relative(-1))
         next_button.on_clicked(lambda _event: self.show_relative(1))
-        self.viewer_figure._navigation_controls = (previous_button, next_button)
+        # Keep references so Matplotlib does not garbage-collect the buttons.
+        self.viewer_figure._navigation_controls = (
+            previous_button,
+            next_button,
+            splatsim_button,
+        )
         plt.show()
 
     @staticmethod
@@ -1851,8 +1891,12 @@ ethanol_tank_ullage = Function(
 # ============================================================
 lox = Fluid(name="Lox", density=m_lox_density)
 ethanol = Fluid(name="Ethanol", density=m_eth_density)
-pressurizing_gas_lox = Fluid(name="Pressurizing gas lox ullage", density=m_pg_lox_tank_density)
-pressurizing_gas_ethanol = Fluid(name="Pressurizing gas eth ullage", density=m_pg_eth_tank_density)
+pressurizing_gas_lox = Fluid(
+    name="Pressurizing gas lox ullage", density=m_pg_lox_tank_density
+)
+pressurizing_gas_ethanol = Fluid(
+    name="Pressurizing gas eth ullage", density=m_pg_eth_tank_density
+)
 pressurizing_gas_lox_copv = Fluid(name="COPV lox gas", density=m_pg_lox_copv_density)
 pressurizing_gas_eth_copv = Fluid(name="COPV eth gas", density=m_pg_eth_copv_density)
 
@@ -2354,4 +2398,3 @@ else:
 # Open the first figure; use its Previous and Next buttons to browse all plots.
 if not OVERRIDES:
     FIGURE_NAVIGATOR.show_first_figure()
-

@@ -908,18 +908,18 @@ WIND_GUST_ALTITUDES = [0, 300, 800, 1500, 2500, 4000, 6000]
 
 # Rotation du vent avec l'altitude (spirale d'Ekman simplifiée) :
 # rotation(z) = total * (1 - exp(-z / h))
-EKMAN_ROTATION_MEAN_DEG = 20.0   # rotation totale moyenne (°)
+EKMAN_ROTATION_MEAN_DEG = 20.0  # rotation totale moyenne (°)
 EKMAN_ROTATION_STD_DEG = 8.0
-EKMAN_H_MEAN_M = 300.0           # échelle de rotation (≈ épaisseur couche limite / 3)
+EKMAN_H_MEAN_M = 300.0  # échelle de rotation (≈ épaisseur couche limite / 3)
 EKMAN_H_STD_M = 80.0
 
 # Loi de puissance du vent : v(z) = v_ref * (min(z, H) / Z_REF)^alpha
 # v_ref (wind_base_speed) est supposée mesurée à Z_REF = 10 m.
-WIND_ALPHA = 0.15          # exposant de cisaillement (0.10 mer … 0.25 campagne arborée)
-WIND_Z_REF_M = 10.0        # hauteur de mesure de wind_base_speed
-WIND_H_CAP_M = 1000.0      # au-dessus (couche limite), la vitesse moyenne ne croît plus
+WIND_ALPHA = 0.15  # exposant de cisaillement (0.10 mer … 0.25 campagne arborée)
+WIND_Z_REF_M = 10.0  # hauteur de mesure de wind_base_speed
+WIND_H_CAP_M = 1000.0  # au-dessus (couche limite), la vitesse moyenne ne croît plus
 WIND_CORR_LENGTH_M = 1000.0  # longueur de corrélation verticale L des fluctuations
-WIND_WEIBULL_K = 2.0   # paramètre de forme (2 = Rayleigh ; ~1.5–2.5 selon le site)
+WIND_WEIBULL_K = 2.0  # paramètre de forme (2 = Rayleigh ; ~1.5–2.5 selon le site)
 
 # Sensible default (± range %, step %) per variable — thrust/Isp typically
 # vary much less run-to-run than e.g. drag or wind.
@@ -942,6 +942,7 @@ def _mc_sample_pct(rng, grid) -> float:
     sigma = max_pct / 3
     x = rng.normal(0, sigma)
     return float(np.clip(x, -max_pct, max_pct))
+
 
 def sample_wind_profile(wind_base_speed, gusty, grid, rng):
     """Builds a (altitude_m, speed_m/s, direction_deg) profile.
@@ -990,6 +991,7 @@ def sample_wind_profile(wind_base_speed, gusty, grid, rng):
             direction = 0.0
         profile.append((float(alt), speed, direction))
     return profile
+
 
 def apply_mc_perturbation(
     base_structure,

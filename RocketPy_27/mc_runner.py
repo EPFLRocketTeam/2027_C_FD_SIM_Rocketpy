@@ -8,8 +8,15 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 
 
-def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False,
-                   wind_profile=None, cd_factor=1.0):
+def run_simulation(
+    struct,
+    prop,
+    params,
+    work_dir="mc_output",
+    draw_rocket=False,
+    wind_profile=None,
+    cd_factor=1.0,
+):
     version = params.version.strip()
     folder = HERE / work_dir / version
     overrides = {
@@ -25,8 +32,9 @@ def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False
 
     plt.switch_backend("Agg")  # aucune fenêtre
     try:
-        s = runpy.run_path(str(HERE / "simulator.py"),
-                           init_globals={"MC_OVERRIDES": overrides})
+        s = runpy.run_path(
+            str(HERE / "simulator.py"), init_globals={"MC_OVERRIDES": overrides}
+        )
     finally:
         plt.close("all")
 
@@ -36,10 +44,15 @@ def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False
     events = []
     for trigger, p in f.parachute_events:
         o = trigger + p.lag
-        events.append({"name": p.name.title(), "time": float(o),
-                       "altitude": float(f.altitude(o)),
-                       "latitude": float(f.latitude(o)),
-                       "longitude": float(f.longitude(o))})
+        events.append(
+            {
+                "name": p.name.title(),
+                "time": float(o),
+                "altitude": float(f.altitude(o)),
+                "latitude": float(f.latitude(o)),
+                "longitude": float(f.longitude(o)),
+            }
+        )
     altitude = ev(f.altitude)
     return {
         "flight": f,
@@ -62,15 +75,23 @@ def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False
         "velocity": {"time": t, "speed": ev(f.speed)},
         "acceleration": {"time": t, "accel": ev(f.acceleration)},
         "static_margin": {"time": t, "margin": ev(f.static_margin)},
-        "euler_angles": {"time": t, "phi": ev(f.phi), "theta": ev(f.theta), "psi": ev(f.psi)},
+        "euler_angles": {
+            "time": t,
+            "phi": ev(f.phi),
+            "theta": ev(f.theta),
+            "psi": ev(f.psi),
+        },
         "thrust_curve": {"time": s["t_total"], "thrust": s["F_eng"]},
         "map": {
-            "latitude": ev(f.latitude), "longitude": ev(f.longitude), "altitude": altitude,
+            "latitude": ev(f.latitude),
+            "longitude": ev(f.longitude),
+            "altitude": altitude,
             "launch_latitude": float(params.latitude),
             "launch_longitude": float(params.longitude),
             "impact_latitude": float(f.latitude(f.t_final)),
             "impact_longitude": float(f.longitude(f.t_final)),
-            "impact_x": float(f.x_impact), "impact_y": float(f.y_impact),
+            "impact_x": float(f.x_impact),
+            "impact_y": float(f.y_impact),
             "impact_distance": float(np.hypot(f.x_impact, f.y_impact)),
             "parachute_events": events,
         },

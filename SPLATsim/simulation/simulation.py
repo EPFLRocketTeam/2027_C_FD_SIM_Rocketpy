@@ -3,8 +3,8 @@ import math
 
 
 class SimulationEngine(ABC):
-    GRAVITY = -9.81
-    AIR_DENSITY = 1.124  # kg/m^3
+    DEFAULT_GRAVITY = 9.81  # m/s^2 (magnitude)
+    DEFAULT_AIR_DENSITY = 1.124  # kg/m^3
 
     def __init__(
         self,
@@ -17,6 +17,10 @@ class SimulationEngine(ABC):
         max_time=300,
         drift_time_step=1,
         launch_angle=90,
+        gravity=DEFAULT_GRAVITY,
+        air_density=DEFAULT_AIR_DENSITY,
+        max_drift_velocity=20,
+        drift_velocity_step=2,
     ):
         # --- Configuration / Input parameters ---
         self.rocket = rocket
@@ -26,6 +30,12 @@ class SimulationEngine(ABC):
         self.time_step = time_step
         self.max_time = max_time
         self.launch_angle = launch_angle * math.pi / 180
+
+        # --- Environment (set from the UI) ---
+        # GRAVITY is stored as a signed value (negative = downwards) because the
+        # equations of motion below rely on that sign convention.
+        self.GRAVITY = -abs(gravity)
+        self.AIR_DENSITY = air_density  # kg/m^3
 
         # --- Initial state ---
         self.altitude = None  # to be set in derived classes
@@ -45,9 +55,9 @@ class SimulationEngine(ABC):
         self.accelerations = []
 
         # --- Drift simulation parameters ---
-        self.max_drift_velocity = 20  # m/s
+        self.max_drift_velocity = max_drift_velocity  # m/s
         self.drift_time_step = drift_time_step  # seconds
-        self.drift_velocity_step = 2  # m/s
+        self.drift_velocity_step = drift_velocity_step  # m/s
         self.drift = self.generate_drift_dict()
         self.step_count = 0
 
@@ -94,7 +104,11 @@ class SimulationEngine(ABC):
     def generate_drift_dict(self):
         """Generate a dictionary with drift velocities as keys and [0] as values."""
         drift_dict = {}
-        for velocity in range(0, self.max_drift_velocity + 1, self.drift_velocity_step):
+        n_steps = int(self.max_drift_velocity / self.drift_velocity_step + 1e-9)
+        for i in range(n_steps + 1):
+            velocity = round(i * self.drift_velocity_step, 6)
+            if float(velocity).is_integer():
+                velocity = int(velocity)
             drift_dict[velocity] = [[self.altitude, 0.0]]
         return drift_dict
 
@@ -204,6 +218,7 @@ class SingleEventSimulation(SimulationEngine):
     def __init__(self, rocket, parachute, first_event_altitude, **kwargs):
         super().__init__(rocket, parachute, **kwargs)
         self.altitude = first_event_altitude
+        self.drift = self.generate_drift_dict()  # rebuild now that altitude is known
         self.hvelocity = (
             self.get_initial_horizontal_velocity()
         )  # Set initial horizontal velocity
@@ -228,6 +243,8 @@ class SingleEventSimulation(SimulationEngine):
             "reefed_Cd": self.parachute.reefed_Cd if self.reefed else None,
             "unreefed_Cd": self.parachute.open_Cd,
             "drift": self.drift,
+            "gravity": abs(self.GRAVITY),
+            "air_density": self.AIR_DENSITY,
         }
 
 
@@ -237,6 +254,7 @@ class DualEventSimulation(SimulationEngine):
     ):
         super().__init__(rocket, parachute, **kwargs)
         self.altitude = first_event_altitude
+        self.drift = self.generate_drift_dict()  # rebuild now that altitude is known
         self.second_event_altitude = second_event_altitude
         self.hvelocity = (
             self.get_initial_horizontal_velocity()
@@ -307,4 +325,6 @@ class DualEventSimulation(SimulationEngine):
             "reefed_Cd": self.parachute.reefed_Cd,
             "unreefed_Cd": self.parachute.open_Cd,
             "drift": self.drift,
+            "gravity": abs(self.GRAVITY),
+            "air_density": self.AIR_DENSITY,
         }

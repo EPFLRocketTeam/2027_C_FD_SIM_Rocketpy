@@ -167,6 +167,8 @@ class ParachuteSimulationGUI:
                 reefing_ratio=params["parachute"]["reefing_ratio"],
                 spill_hole_diameter=params["parachute"]["spill_hole_diameter"],
                 opening_time=params["parachute"]["opening_time"],
+                reefing_fit_slope=params["parachute"]["reefing_fit_slope"],
+                reefing_fit_offset=params["parachute"]["reefing_fit_offset"],
             )
 
             # Create rocket model
@@ -177,27 +179,34 @@ class ParachuteSimulationGUI:
                 drag_coefficient=params["rocket"]["drag_coefficient"],
             )
 
+            # Settings shared by both simulation types
+            sim_kwargs = dict(
+                reefed=params["simulation"]["reefed"],
+                time_step=params["simulation"]["time_step"],
+                max_time=params["simulation"]["max_time"],
+                launch_angle=params["simulation"]["launch_angle"],
+                gravity=params["environment"]["gravity"],
+                air_density=params["environment"]["air_density"],
+                max_drift_velocity=params["simulation"]["max_drift_velocity"],
+                drift_velocity_step=params["simulation"]["drift_velocity_step"],
+                drift_time_step=params["simulation"]["drift_time_step"],
+            )
+
             # Create simulation
             if params["simulation"]["type"] == "Dual Event":
                 simulation = DualEventSimulation(
                     rocket=rocket,
                     parachute=parachute,
-                    reefed=params["simulation"]["reefed"],
                     first_event_altitude=params["simulation"]["first_altitude"],
                     second_event_altitude=params["simulation"]["second_altitude"],
-                    time_step=params["simulation"]["time_step"],
-                    max_time=params["simulation"]["max_time"],
-                    launch_angle=params["simulation"]["launch_angle"],
+                    **sim_kwargs,
                 )
             else:
                 simulation = SingleEventSimulation(
                     rocket=rocket,
                     parachute=parachute,
-                    reefed=params["simulation"]["reefed"],
                     first_event_altitude=params["simulation"]["first_altitude"],
-                    time_step=params["simulation"]["time_step"],
-                    max_time=params["simulation"]["max_time"],
-                    launch_angle=params["simulation"]["launch_angle"],
+                    **sim_kwargs,
                 )
 
             # Run simulation
@@ -241,25 +250,7 @@ class ParachuteSimulationGUI:
     def reset_to_defaults(self):
         """Reset all parameters to default values"""
         # Reset input panel variables to defaults
-        self.input_panel.rocket_mass.set(83)
-        self.input_panel.rocket_diameter.set(1.0)
-        self.input_panel.rocket_drag_coeff.set(1.5)
-
-        self.input_panel.parachute_diameter.set(5.0)
-        self.input_panel.opening_time.set(7)
-        self.input_panel.reefing_ratio.set(0.25)
-        self.input_panel.spill_hole_diameter.set(1.0)
-        self.input_panel.open_cd.set(1.7)
-
-        self.input_panel.air_density.set(1.124)
-        self.input_panel.gravity.set(9.81)
-
-        self.input_panel.sim_type.set("Single Event")
-        self.input_panel.first_altitude.set(3000.0)
-        self.input_panel.second_altitude.set(400.0)
-        self.input_panel.time_step.set(0.001)
-        self.input_panel.max_time.set(300.0)
-        self.input_panel.reefed.set(True)
+        self.input_panel.load_defaults()
 
         # Update UI
         self.input_panel.on_sim_type_change()
