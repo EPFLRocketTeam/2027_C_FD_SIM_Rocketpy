@@ -9,9 +9,9 @@ HERE = Path(__file__).resolve().parent
 
 
 def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False,
-                   wind_profile=None, cd_factor=1.0):
+                   wind_profile=None, cd_factor=1.0, run_id=""):  # vide = comme avant
     version = params.version.strip()
-    folder = HERE / work_dir / version
+    folder = HERE / work_dir / version / run_id  # sous-dossier propre au tir
     overrides = {
         "file": str(folder / f"{version}.xlsx"),  # fixe le dossier de sortie
         "struct": struct,
@@ -75,3 +75,17 @@ def run_simulation(struct, prop, params, work_dir="mc_output", draw_rocket=False
             "parachute_events": events,
         },
     }
+
+
+def run_one(job):
+    """Simule UN tir. C'est la fonction que chaque worker exécute."""
+    i, kwargs = job  # numéro du tir et ses valeurs
+    try:
+        # **kwargs transforme le dictionnaire en arguments (struct=..., prop=...)
+        # run_id donne à chaque tir son propre dossier
+        res = run_simulation(**kwargs, run_id=f"run_{i}")
+        del res["flight"]  # gros objet inutile au MC, difficile à renvoyer
+        return res
+    except Exception as e:
+        print(f"Tir {i} échoué : {e}")  # affiche la cause dans le terminal
+        return None  # les autres tirs continuent
