@@ -19,7 +19,7 @@ it.
 # Example: create a directory named "v1" containing a copy of the template,
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
 OVERRIDES = globals().get("MC_OVERRIDES", {})
-FILE = OVERRIDES.get("file", "TEMPLATE_SIM/TEMPLATE_SIM.xlsx")
+FILE = OVERRIDES.get("file", "simu.xlsx")
 
 
 # ============================================================
@@ -228,20 +228,16 @@ m_bt = struct.m_bt
 r_nozzle = struct.r_nozzle
 l_ebay = struct.l_ebay
 m_ebay = struct.m_ebay
-pos_lox = struct.pos_lox
 l_lox = struct.l_lox
 m_lox = struct.m_lox
 pos_aerocover = struct.pos_aerocover
 m_aerocover = struct.m_aerocover
 l_aerocover = struct.l_aerocover
 r_aerocover = struct.r_aerocover
-pos_copv_mbay = struct.pos_copv_mbay
 l_pbay1 = struct.l_pbay1
 m_pbay1 = struct.m_pbay1
-pos_eth = struct.pos_eth
 l_eth = struct.l_eth
 m_eth = struct.m_eth
-pos_copv_pbay = struct.pos_copv_pbay
 l_pbay2 = struct.l_pbay2
 m_pbay2 = struct.m_pbay2
 l_avbay = struct.l_avbay
@@ -2026,10 +2022,10 @@ B3 = LiquidMotor(
     reference_pressure=101325,
 )
 
-B3.add_tank(lox_tank, position=pos_lox)
-B3.add_tank(pressure_tank_lox, position=pos_copv_mbay)
-B3.add_tank(ethanol_tank, position=pos_eth)
-B3.add_tank(pressure_tank_eth, position=pos_copv_pbay)
+B3.add_tank(lox_tank, position=LOx.z + LOx.length/2)
+B3.add_tank(pressure_tank_lox, position=PressurantBay1.z + PressurantBay1.length/2)
+B3.add_tank(ethanol_tank, position=ETH.z + ETH.length/2)
+B3.add_tank(pressure_tank_eth, position=PressurantBay2.z + PressurantBay2.length/2)
 
 expected_fluid_mass_release = m_vehicle[idx_break] - m_dry
 
