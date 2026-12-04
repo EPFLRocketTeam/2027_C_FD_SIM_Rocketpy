@@ -12,6 +12,7 @@ class Algorithm(OptimizerBase):
         self.generation = 1
         self.population = []
         self.fitnesses = []
+        self.results = []
         self.rng = random.Random(42)
 
     def _random_design(self):
@@ -50,13 +51,18 @@ class Algorithm(OptimizerBase):
         if n == 0:
             return self._random_design()
         if self.selection_method == "rank":
-            sorted_idx = sorted(range(n), key=lambda i: self.fitnesses[i], reverse=True)
-            probs = []
-            for rank_i, idx in enumerate(sorted_idx):
-                rank = n - 1 - rank_i
-                prob = (2 - self.sp) / n + (2 * rank * (self.sp - 1)) / (n * (n - 1))
-                probs.append(prob)
-            chosen = self.rng.choices(range(n), weights=probs, k=1)[0]
+            if n == 1:
+                return self.population[0]
+            # Linear ranking: rank 0 = worst, rank n-1 = best. The weight must be
+            # stored at the individual's own index, not at its position in the
+            # sorted order, or selection ignores fitness.
+            order = sorted(range(n), key=lambda i: self.fitnesses[i])
+            weights = [0.0] * n
+            for rank, idx in enumerate(order):
+                weights[idx] = (2 - self.sp) / n + (2 * rank * (self.sp - 1)) / (
+                    n * (n - 1)
+                )
+            chosen = self.rng.choices(range(n), weights=weights, k=1)[0]
             return self.population[chosen]
         elif self.selection_method == "boltzmann":
             t0 = 5.0
@@ -78,17 +84,22 @@ class Algorithm(OptimizerBase):
     def run_generation(self, evaluator):
         if self.generation == 1:
             self.population = [self._random_design() for _ in range(self.pop_size)]
+            results = evaluator.evaluate_batch(self.population)
         else:
-            new_pop = [self.population[np.argmax(self.fitnesses)].copy()]  # elitism
-            while len(new_pop) < self.pop_size:
+            # Elitism: carry the best design over with its known result instead
+            # of simulating it again (the environment is deterministic).
+            elite_result = self.results[int(np.argmax(self.fitnesses))]
+            children = []
+            while len(children) < self.pop_size - 1:
                 p1 = self._select_parent()
                 p2 = self._select_parent()
                 child = self._crossover(p1, p2)
                 self._mutate(child)
-                new_pop.append(child)
-            self.population = new_pop
+                children.append(child)
+            results = [elite_result] + evaluator.evaluate_batch(children)
+            self.population = [design for (design, _, _) in results]
 
-        results = evaluator.evaluate_batch(self.population)
+        self.results = results
         self.fitnesses = [fit for (_, fit, _) in results]
         self.generation += 1
         return results

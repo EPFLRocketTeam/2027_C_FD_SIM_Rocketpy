@@ -1,6 +1,5 @@
 import numpy as np
 import os
-import csv
 from rocketpy import (
     SolidMotor,
     Rocket,
@@ -244,26 +243,12 @@ class RocketBuilder:
         ullage_fuel = np.maximum(V_tank - V_fuel_fixed - V_fuel_free, 0.0)
         ullage_ox = np.maximum(V_tank - V_ox_fixed - V_ox_free, 0.0)
 
-        eng_filename = os.path.join(self.data_dir, f"B3_{self.version}.eng")
-        with open(eng_filename, "w") as f:
-            f.write(f"B3_{self.version} 240 200 0 0.001 0.001 ERT\n")
-            for tt, ff in zip(t_flight, F_post):
-                f.write(f"{tt:.4f} {ff:.2f}\n")
-            f.write("\n")
-
-        fuel_csv = os.path.join(
-            self.data_dir, f"ethanol_ullage_data_{self.version}.csv"
-        )
-        with open(fuel_csv, "w", newline="") as f:
-            writer = csv.writer(f)
-            for tt, uu in zip(t_flight, ullage_fuel):
-                writer.writerow([f"{tt:.6f}", f"{uu:.8f}"])
-
-        ox_csv = os.path.join(self.data_dir, f"lox_ullage_data_{self.version}.csv")
-        with open(ox_csv, "w", newline="") as f:
-            writer = csv.writer(f)
-            for tt, uu in zip(t_flight, ullage_ox):
-                writer.writerow([f"{tt:.6f}", f"{uu:.8f}"])
+        # Keep the thrust curve and ullage curves in memory. They used to be
+        # written to shared files in data/ and read back, so parallel workers
+        # overwrote each other's curves (wrong flights and random crashes).
+        thrust_curve = np.column_stack([t_flight, F_post])
+        fuel_ullage = np.column_stack([t_flight, ullage_fuel])
+        ox_ullage = np.column_stack([t_flight, ullage_ox])
 
         lox_fluid = Fluid(name="LOX", density=self.OXIDIZER_DENSITY)
         ethanol_fluid = Fluid(name="Ethanol", density=self.FUEL_DENSITY)
@@ -279,13 +264,13 @@ class RocketBuilder:
         )
 
         fuel_ullage_func = Function(
-            fuel_csv,
+            fuel_ullage,
             extrapolation="zero",
             inputs="Time (s)",
             outputs="Ullage Volume (m³)",
         )
         ox_ullage_func = Function(
-            ox_csv,
+            ox_ullage,
             extrapolation="zero",
             inputs="Time (s)",
             outputs="Ullage Volume (m³)",
@@ -332,7 +317,7 @@ class RocketBuilder:
 
         # ---- Assemble motor ----
         motor = LiquidMotor(
-            thrust_source=eng_filename,
+            thrust_source=thrust_curve,
             dry_mass=self.LIQUID_MOTOR_DRY_MASS,
             dry_inertia=(1e-5, 1e-5, 1e-5),
             nozzle_radius=self.LIQUID_NOZZLE_RADIUS,

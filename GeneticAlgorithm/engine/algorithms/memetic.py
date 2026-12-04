@@ -15,6 +15,7 @@ class Algorithm(OptimizerBase):
         self.generation = 1
         self.population = []
         self.fitnesses = []
+        self.results = []
         self.rng = random.Random(42)
 
     def _random_design(self):
@@ -54,13 +55,18 @@ class Algorithm(OptimizerBase):
         if n == 0:
             return self._random_design()
         if self.selection_method == "rank":
-            sorted_idx = sorted(range(n), key=lambda i: self.fitnesses[i], reverse=True)
-            probs = []
-            for rank_i, idx in enumerate(sorted_idx):
-                rank = n - 1 - rank_i
-                prob = (2 - self.sp) / n + (2 * rank * (self.sp - 1)) / (n * (n - 1))
-                probs.append(prob)
-            chosen = self.rng.choices(range(n), weights=probs, k=1)[0]
+            if n == 1:
+                return self.population[0]
+            # Linear ranking: rank 0 = worst, rank n-1 = best. The weight must be
+            # stored at the individual's own index, not at its position in the
+            # sorted order, or selection ignores fitness.
+            order = sorted(range(n), key=lambda i: self.fitnesses[i])
+            weights = [0.0] * n
+            for rank, idx in enumerate(order):
+                weights[idx] = (2 - self.sp) / n + (2 * rank * (self.sp - 1)) / (
+                    n * (n - 1)
+                )
+            chosen = self.rng.choices(range(n), weights=weights, k=1)[0]
             return self.population[chosen]
         elif self.selection_method == "boltzmann":
             t0 = 5.0
@@ -111,11 +117,15 @@ class Algorithm(OptimizerBase):
     def run_generation(self, evaluator):
         if self.generation == 1:
             self.population = [self._random_design() for _ in range(self.pop_size)]
+            results = evaluator.evaluate_batch(self.population)
         else:
-            # self.population.sort(key=lambda x: self.fitnesses[self.population.index(x)], reverse=True) # O(nlogn)
-            idx_best = np.argmax(self.fitnesses)  # O(n)
-            new_pop = [copy.deepcopy(self.population[idx_best])]  # elitism
-            while len(new_pop) < self.pop_size:
+            # Elitism: carry the best design over with its known result.
+            elite_result = self.results[int(np.argmax(self.fitnesses))]
+            # Children improved by local search already have a result; only the
+            # others still need simulating. Each slot holds a result or None.
+            slots = [elite_result]
+            to_evaluate = []
+            while len(slots) < self.pop_size:
                 p1 = self._select_parent()
                 p2 = self._select_parent()
                 child = self._crossover(p1, p2)
@@ -124,11 +134,16 @@ class Algorithm(OptimizerBase):
                 self._mutate(child, mutation_rate, mutation_strength)
 
                 if self.rng.random() < self.local_search_prob:
-                    child, _, _ = self._local_search(child, evaluator)
-                new_pop.append(child)
-            self.population = new_pop
+                    slots.append(self._local_search(child, evaluator))
+                else:
+                    slots.append(None)
+                    to_evaluate.append(child)
 
-        results = evaluator.evaluate_batch(self.population)
+            evaluated = iter(evaluator.evaluate_batch(to_evaluate))
+            results = [r if r is not None else next(evaluated) for r in slots]
+            self.population = [design for (design, _, _) in results]
+
+        self.results = results
         self.fitnesses = [fit for (_, fit, _) in results]
 
         self.generation += 1
