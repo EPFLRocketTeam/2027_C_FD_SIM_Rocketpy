@@ -82,6 +82,19 @@ class RocketBuilder:
     F_HD_BREAK = 3300.0  # N
     DRY_MASS_DEFAULT = 108  # kg
 
+    # Fin mass model. dry_mass and cg_without_motor are for the baseline fin set
+    # below; designs with other fins get the mass and CG difference added.
+    # ASSUMED values (glass-fibre plate): replace with the real fin layup.
+    FIN_THICKNESS = 0.006  # m
+    FIN_DENSITY = 1850.0  # kg/m^3
+    BASELINE_FINS = {
+        "fin_count": 4,
+        "fin_span": 0.3,
+        "fin_root_chord": 0.671,
+        "fin_tip_chord": 0.161,
+        "fin_sweep_length": 0.539,
+    }
+
     def __init__(self, params: dict):
         self.params = params
         self.rocket = None
@@ -293,15 +306,20 @@ class RocketBuilder:
             ullage=fuel_ullage_func,
         )
 
+        # Flight time starts at hold-down break (t_break after ignition), like the
+        # thrust and ullage curves above, so the pressurant has already been
+        # draining for t_break seconds at t = 0.
+        flight_burn_time = burn_time - t_break
+
         def linear_mass(t):
-            return max(0.0, self.PRESSURANT_MASS_INIT * (1 - t / burn_time))
+            return max(0.0, self.PRESSURANT_MASS_INIT * (1 - (t + t_break) / burn_time))
 
         pressure_tank_1 = MassBasedTank(
             name="Pressure Tank 1",
             geometry=press_tank_geom,
             liquid_mass=0.0,
             gas_mass=linear_mass,
-            flux_time=burn_time,
+            flux_time=flight_burn_time,
             gas=press_gas,
             liquid=press_gas,
         )
@@ -310,7 +328,7 @@ class RocketBuilder:
             geometry=press_tank_geom,
             liquid_mass=0.0,
             gas_mass=linear_mass,
-            flux_time=burn_time,
+            flux_time=flight_burn_time,
             gas=press_gas,
             liquid=press_gas,
         )
@@ -323,7 +341,7 @@ class RocketBuilder:
             nozzle_radius=self.LIQUID_NOZZLE_RADIUS,
             center_of_dry_mass_position=1e-5,
             nozzle_position=0,
-            burn_time=burn_time - t_break,
+            burn_time=flight_burn_time,
             reshape_thrust_curve=False,
             interpolation_method="linear",
             coordinate_system_orientation="nozzle_to_combustion_chamber",
@@ -366,17 +384,56 @@ class RocketBuilder:
         else:
             raise ValueError(f"Unknown motor_type: {self.motor_type}")
 
+    @classmethod
+    def fin_set_mass_and_cg(cls, count, span, root, tip, sweep):
+        """Mass (kg) and CG position (m, tail_to_nose) of a trapezoidal fin set.
+
+        The fin set position is the root-chord leading edge, so the CG sits
+        behind it by the chordwise centroid of the trapezoid.
+        """
+        area = 0.5 * (root + tip) * span
+        mass = count * area * cls.FIN_THICKNESS * cls.FIN_DENSITY
+        x_centroid = (sweep * (root + 2 * tip) + root**2 + root * tip + tip**2) / (
+            3 * (root + tip)
+        )
+        return mass, cls.FIN_POSITION - x_centroid
+
+    def _mass_and_cg_without_motor(self):
+        """Dry mass and CG corrected for the fins of this design."""
+        b = self.BASELINE_FINS
+        m_base, x_base = self.fin_set_mass_and_cg(
+            b["fin_count"],
+            b["fin_span"],
+            b["fin_root_chord"],
+            b["fin_tip_chord"],
+            b["fin_sweep_length"],
+        )
+        m_fin, x_fin = self.fin_set_mass_and_cg(
+            int(self.fin_count),
+            self.fin_span,
+            self.fin_root_chord,
+            self.fin_tip_chord,
+            self.fin_sweep_length,
+        )
+        mass = self.dry_mass - m_base + m_fin
+        cg = (
+            self.dry_mass * self.cg_without_motor - m_base * x_base + m_fin * x_fin
+        ) / mass
+        return mass, cg
+
     def build(self) -> Rocket:
         if self.motor is None:
             self.motor = self.build_motor()
 
+        mass, cg = self._mass_and_cg_without_motor()
         rocket = Rocket(
             radius=self.BODY_RADIUS,
-            mass=self.dry_mass,
+            mass=mass,
+            # Inertia is not updated for the fin change (small effect on apogee).
             inertia=(131.535, 131.5725, 0.7669, 0.0067, 0.0041, -0.2543),
             power_off_drag=0.380,
             power_on_drag=0.380,
-            center_of_mass_without_motor=self.cg_without_motor,
+            center_of_mass_without_motor=cg,
             # center_of_mass_without_motor=1.95,
             coordinate_system_orientation="tail_to_nose",
         )

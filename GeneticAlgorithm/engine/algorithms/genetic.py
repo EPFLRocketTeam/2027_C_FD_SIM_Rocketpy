@@ -13,7 +13,7 @@ class Algorithm(OptimizerBase):
         self.population = []
         self.fitnesses = []
         self.results = []
-        self.rng = random.Random(42)
+        self.rng = random.Random(getattr(self.args, "opt_seed", 42))
 
     def _random_design(self):
         d = {}

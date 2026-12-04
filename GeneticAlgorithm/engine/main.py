@@ -4,12 +4,15 @@ import importlib
 from rocketpy import Environment, Flight
 from rocket_builder import RocketBuilder
 from evaluator import Evaluator
+from polish import polish
 from logger import Logger
 from printer import Printer
 from environment_settings import get_environment_parameters, build_environment
 
 VARIABLE_GENE_BOUNDS = {
-    "fin_span": (0.01, 1.5),
+    # Static margin is set almost entirely by fin span: a Sobol sweep showed
+    # designs are unstable below ~0.15 m and over-stable (SM ~5.5) above ~0.4 m.
+    "fin_span": (0.12, 0.40),
     "fin_root_chord": (0.4, 1.0),
     "fuel_mass": (3.0, 12.0),
     "oxidizer_mass": (3.0, 16.0),
@@ -25,6 +28,8 @@ FIXED_GENES = {"motor_type": "liquid"}
 INTEGER_GENES = ["fin_count"]
 TARGET_APOGEE = 3000.0
 HEIGHT_DEVIATION_ALLOWED = 200.0
+# Allowed static margin (calibers) at liftoff. Designs outside it are not flown.
+STATIC_MARGIN_RANGE = (1.5, 2.0)
 
 
 def main():
@@ -33,7 +38,7 @@ def main():
         "--algo",
         type=str,
         default="bayesian",
-        choices=["genetic", "memetic", "bayesian"],
+        choices=["genetic", "memetic", "bayesian", "cmaes"],
     )
     parser.add_argument("--max_gen", type=int, default=15)
     parser.add_argument("--iter_per_gen", type=int, default=20)
@@ -41,6 +46,31 @@ def main():
     parser.add_argument("--local_search_evals", type=int, default=12)
     parser.add_argument("--selection_method", type=str, default="rank")
     parser.add_argument("--sp", type=float, default=1.5)
+    parser.add_argument(
+        "--sigma0",
+        type=float,
+        default=0.1,
+        help="CMA-ES initial step size, as a fraction of each gene's range "
+        "(0.1 beat 0.3 in benchmarks: the static-margin window is narrow)",
+    )
+    parser.add_argument(
+        "--polish_evals",
+        type=int,
+        default=0,
+        help="After the search, refine the best design with Nelder-Mead "
+        "using up to this many simulations (0 = off)",
+    )
+    parser.add_argument(
+        "--opt_seed",
+        type=int,
+        default=42,
+        help="Random seed of the optimizer (genetic, memetic, cmaes)",
+    )
+    parser.add_argument(
+        "--no-plots",
+        action="store_true",
+        help="Skip the final flight and plots (for batch runs)",
+    )
     parser.add_argument(
         "--random-wind", action="store_true", help="Use randomly generated wind layers"
     )
@@ -75,28 +105,60 @@ def main():
         args,
     )
 
-    evaluator = Evaluator(env_params, TARGET_APOGEE, HEIGHT_DEVIATION_ALLOWED)
+    evaluator = Evaluator(
+        env_params, TARGET_APOGEE, HEIGHT_DEVIATION_ALLOWED, STATIC_MARGIN_RANGE
+    )
     logger = Logger(VARIABLE_GENE_BOUNDS.keys(), algo=args.algo)
 
     global_best_fitness = -1
     global_best_design = None
     global_best_metrics = None
 
-    for gen in range(1, args.max_gen + 1):
-        results = optimizer.run_generation(evaluator)
+    with evaluator:
+        for gen in range(1, args.max_gen + 1):
+            results = optimizer.run_generation(evaluator)
 
-        for idx, (design, fit, metrics) in enumerate(results):
-            logger.log(gen, idx, fit, metrics, design)
+            for idx, (design, fit, metrics) in enumerate(results):
+                logger.log(gen, idx, fit, metrics, design)
+                if fit > global_best_fitness:
+                    global_best_fitness = fit
+                    global_best_design = design
+                    global_best_metrics = metrics
+
+            printer.print_generation(
+                gen, global_best_fitness, global_best_design, global_best_metrics
+            )
+
+        if args.polish_evals > 0:
+            # Logged as one extra generation after the search.
+            design, fit, metrics, results = polish(
+                global_best_design,
+                evaluator,
+                VARIABLE_GENE_BOUNDS,
+                INTEGER_GENES,
+                args.polish_evals,
+            )
+            for idx, (d, f, m) in enumerate(results):
+                logger.log(args.max_gen + 1, idx, f, m, d)
             if fit > global_best_fitness:
-                global_best_fitness = fit
-                global_best_design = design
-                global_best_metrics = metrics
-
-        printer.print_generation(
-            gen, global_best_fitness, global_best_design, global_best_metrics
-        )
+                global_best_fitness, global_best_design, global_best_metrics = (
+                    fit,
+                    design,
+                    metrics,
+                )
+            print(f"\n=== Local polish ({len(results)} simulations) ===")
+            printer.print_generation(
+                args.max_gen + 1,
+                global_best_fitness,
+                global_best_design,
+                global_best_metrics,
+            )
 
     logger.close()
+
+    if args.no_plots:
+        print("\nCompleted Optimization.")
+        return
 
     best_params = {**FIXED_GENES, **global_best_design}
     builder = RocketBuilder(best_params)
