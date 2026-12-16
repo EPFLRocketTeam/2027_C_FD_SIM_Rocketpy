@@ -18,7 +18,9 @@ it.
 #
 # Example: create a directory named "v1" containing a copy of the template,
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
-FILE = "simu.xlsx"  # CHANGE : path to your working Excel file.
+
+OVERRIDES = globals().get("MC_OVERRIDES", {})
+FILE = OVERRIDES.get("file", "simu.xlsx")
 
 
 # ============================================================
@@ -31,6 +33,7 @@ sys.path.append(os.path.join(os.getcwd(), "..", "Excel"))
 
 import csv
 import math
+import subprocess
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Button
@@ -53,6 +56,33 @@ from rocketpy import (
     MassBasedTank,
     Function,
 )
+
+# ============================================================
+# SPLATsim (parachute recovery simulator)
+# ============================================================
+SPLATSIM_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "SPLATsim"
+)
+_splatsim_process = None
+
+
+def launch_splatsim(_event=None):
+    """Open the SPLATsim window in its own process (one instance at a time)."""
+    global _splatsim_process
+    if _splatsim_process is not None and _splatsim_process.poll() is None:
+        print("SPLATsim est déjà ouvert.")
+        return
+
+    main_py = os.path.join(SPLATSIM_DIR, "main.py")
+    if not os.path.exists(main_py):
+        print(f"SPLATsim introuvable : {main_py}")
+        return
+
+    # SPLATsim loads its modules and assets relative to its own folder.
+    _splatsim_process = subprocess.Popen(
+        [sys.executable, main_py], cwd=os.path.abspath(SPLATSIM_DIR)
+    )
+    print("SPLATsim s'ouvre dans une nouvelle fenêtre.")
 
 
 class FigureNavigator:
@@ -86,11 +116,8 @@ class FigureNavigator:
 
     def show_first_figure(self):
         """Open the persistent viewer with the first generated plot."""
-        if not self.figures:
-            return
-
         self.images = [self._capture_figure(figure) for figure in self.figures]
-        viewer_size = self.figures[0].get_size_inches()
+        viewer_size = self.figures[0].get_size_inches() if self.figures else (9, 5)
         for figure in self.figures:
             plt.close(figure)
 
@@ -98,7 +125,17 @@ class FigureNavigator:
         self.viewer_figure, self.viewer_axes = plt.subplots(figsize=viewer_size)
         self.viewer_axes.set_position([0.02, 0.09, 0.96, 0.89])
         self.viewer_axes.axis("off")
-        self.image_artist = self.viewer_axes.imshow(self.images[self.current_index])
+        if self.images:
+            self.image_artist = self.viewer_axes.imshow(self.images[self.current_index])
+        else:
+            # No plot requested: keep the window so the SPLATsim button is reachable.
+            self.viewer_axes.text(
+                0.5, 0.5, "Aucun graphique généré", ha="center", va="center"
+            )
+
+        splatsim_axes = self.viewer_figure.add_axes([0.03, 0.015, 0.14, 0.045])
+        splatsim_button = Button(splatsim_axes, "SPLATsim")
+        splatsim_button.on_clicked(launch_splatsim)
 
         previous_axes = self.viewer_figure.add_axes([0.67, 0.015, 0.14, 0.045])
         next_axes = self.viewer_figure.add_axes([0.83, 0.015, 0.14, 0.045])
@@ -106,7 +143,12 @@ class FigureNavigator:
         next_button = Button(next_axes, "Next →")
         previous_button.on_clicked(lambda _event: self.show_relative(-1))
         next_button.on_clicked(lambda _event: self.show_relative(1))
-        self.viewer_figure._navigation_controls = (previous_button, next_button)
+        # Keep references so Matplotlib does not garbage-collect the buttons.
+        self.viewer_figure._navigation_controls = (
+            previous_button,
+            next_button,
+            splatsim_button,
+        )
         plt.show()
 
     @staticmethod
@@ -173,9 +215,10 @@ os.makedirs(DATA_DIR, exist_ok=True)
 RESULTS_DIR = os.path.join(DATA_DIR, "results")
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
-struct = read_structure(FILE)
-prop = read_propellant(FILE)
-params = read_parameters(FILE)
+struct = OVERRIDES.get("struct") or read_structure(FILE)
+prop = OVERRIDES.get("prop") or read_propellant(FILE)
+params = OVERRIDES.get("params") or read_parameters(FILE)
+
 
 # Structure
 mode_CoM = struct.mode_CoM
@@ -190,20 +233,16 @@ m_bt = struct.m_bt
 r_nozzle = struct.r_nozzle
 l_ebay = struct.l_ebay
 m_ebay = struct.m_ebay
-pos_lox = struct.pos_lox
 l_lox = struct.l_lox
 m_lox = struct.m_lox
 pos_aerocover = struct.pos_aerocover
 m_aerocover = struct.m_aerocover
 l_aerocover = struct.l_aerocover
 r_aerocover = struct.r_aerocover
-pos_copv_mbay = struct.pos_copv_mbay
 l_pbay1 = struct.l_pbay1
 m_pbay1 = struct.m_pbay1
-pos_eth = struct.pos_eth
 l_eth = struct.l_eth
 m_eth = struct.m_eth
-pos_copv_pbay = struct.pos_copv_pbay
 l_pbay2 = struct.l_pbay2
 m_pbay2 = struct.m_pbay2
 l_avbay = struct.l_avbay
@@ -1809,7 +1848,15 @@ with open(copv_eth_csv_path, mode="w", newline="") as file:
 env = Environment(latitude=latitude, longitude=longitude, elevation=elevation)
 env.set_date(date=(annee, mois, jour, heure, minute))
 # env.set_atmospheric_model(type="Windy", file="ECMWF")
-env.set_atmospheric_model(type="standard_atmosphere")
+if "wind_profile" in OVERRIDES:
+    wind = OVERRIDES["wind_profile"]
+    env.set_atmospheric_model(
+        type="custom_atmosphere",
+        wind_u=[(a, s * math.cos(math.radians(d))) for a, s, d in wind],
+        wind_v=[(a, s * math.sin(math.radians(d))) for a, s, d in wind],
+    )
+else:
+    env.set_atmospheric_model(type="standard_atmosphere")
 # env.set_atmospheric_model( # +90° crosswind
 #     type="custom_atmosphere",
 #     wind_u=-6.472,
@@ -1845,8 +1892,12 @@ ethanol_tank_ullage = Function(
 # ============================================================
 lox = Fluid(name="Lox", density=m_lox_density)
 ethanol = Fluid(name="Ethanol", density=m_eth_density)
-pressurizing_gas_lox = Fluid(name="Pressurizing gas lox ullage", density=m_pg_lox_tank_density)
-pressurizing_gas_ethanol = Fluid(name="Pressurizing gas eth ullage", density=m_pg_eth_tank_density)
+pressurizing_gas_lox = Fluid(
+    name="Pressurizing gas lox ullage", density=m_pg_lox_tank_density
+)
+pressurizing_gas_ethanol = Fluid(
+    name="Pressurizing gas eth ullage", density=m_pg_eth_tank_density
+)
 pressurizing_gas_lox_copv = Fluid(name="COPV lox gas", density=m_pg_lox_copv_density)
 pressurizing_gas_eth_copv = Fluid(name="COPV eth gas", density=m_pg_eth_copv_density)
 
@@ -1976,10 +2027,10 @@ B3 = LiquidMotor(
     reference_pressure=101325,
 )
 
-B3.add_tank(lox_tank, position=pos_lox)
-B3.add_tank(pressure_tank_lox, position=pos_copv_mbay)
-B3.add_tank(ethanol_tank, position=pos_eth)
-B3.add_tank(pressure_tank_eth, position=pos_copv_pbay)
+B3.add_tank(lox_tank, position=LOx.z + LOx.length/2)
+B3.add_tank(pressure_tank_lox, position=PressurantBay1.z + PressurantBay1.length/2)
+B3.add_tank(ethanol_tank, position=ETH.z + ETH.length/2)
+B3.add_tank(pressure_tank_eth, position=PressurantBay2.z + PressurantBay2.length/2)
 
 expected_fluid_mass_release = m_vehicle[idx_break] - m_dry
 
@@ -2003,12 +2054,18 @@ if not np.isclose(
 # ============================================================
 # Rocket
 # ============================================================
+
+drag_curve = "cd_mach.csv"
+if "cd_factor" in OVERRIDES:
+    data = np.loadtxt(drag_curve, delimiter=",", skiprows=1)
+    data[:, 1] *= OVERRIDES["cd_factor"]
+    drag_curve = data.tolist()
 rocket_sim = Rocket(
     radius=r_rocket,
     mass=m_dry,
     inertia=(Ix, Iy, Iz),
-    power_off_drag="cd_mach.csv",
-    power_on_drag="cd_mach.csv",
+    power_off_drag=drag_curve,
+    power_on_drag=drag_curve,
     center_of_mass_without_motor=z_cm,
     coordinate_system_orientation="tail_to_nose",
 )
@@ -2341,4 +2398,6 @@ else:
 
 
 # Open the first figure; use its Previous and Next buttons to browse all plots.
-FIGURE_NAVIGATOR.show_first_figure()
+if not OVERRIDES:
+    FIGURE_NAVIGATOR.show_first_figure()
+

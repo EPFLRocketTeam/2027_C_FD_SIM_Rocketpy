@@ -17,15 +17,16 @@ Liquid and solid rocket design using algorithmic evolution. Reach a target apoge
 GeneticAlgorithm/
 ├── archive
 ├── engine/
-│   ├── algorithms/             # genetic.py, memetic.py, bayesian.py
+│   ├── algorithms/             # genetic.py, memetic.py, bayesian.py, cmaes.py
 │   ├── backtests/              # CSV logs from optimization runs
-│   ├── data/                   # thrust curves, ullage CSVs, fluid properties
+│   ├── data/                   # reference thrust/ullage curves (the builder computes them in memory)
 │   ├── environment_settings.py  # Environment factory and wind management
 │   ├── evaluator.py            # Parallel evaluation and worker pool
 │   ├── fitness.py              # Fitness function (apogee error, drift, stability)
 │   ├── logger.py               # CSV logger
 │   ├── main.py                 # Optimization entry point
 │   ├── optimizer.py            # Abstract base class for algorithms
+│   ├── polish.py               # Nelder-Mead local polish (--polish_evals)
 │   ├── printer.py              # Console output
 │   ├── rocket_builder.py       # Rocket and motor assembly
 │   ├── single_flight.py        # Single-design flight simulation
@@ -37,10 +38,10 @@ GeneticAlgorithm/
 
 - Python 3.10+
 - RocketPy >= 1.3.0
-- NumPy, SciPy, scikit-learn, pandas, matplotlib, seaborn
+- NumPy, SciPy, scikit-learn, cma, pandas, matplotlib, seaborn
 
 ```bash
-pip install rocketpy numpy scipy scikit-learn pandas matplotlib seaborn
+pip install rocketpy numpy scipy scikit-learn cma pandas matplotlib seaborn
 ```
 
 # Usage
@@ -48,20 +49,24 @@ pip install rocketpy numpy scipy scikit-learn pandas matplotlib seaborn
 ## Running the Optimizer
 
 ```bash
-python main.py [--algo {genetic,memetic,bayesian}] [options]
+python main.py [--algo {genetic,memetic,bayesian,cmaes}] [options]
 ```
 
 ## Key options:
 
 | Argument | Description | Default |
 | :--- | :--- | :--- |
-| `--algo` | Algorithm: genetic, memetic, bayesian | `bayesian` |
+| `--algo` | Algorithm: genetic, memetic, bayesian, cmaes | `bayesian` |
 | `--max_gen` | Number of generations | `15` |
 | `--iter_per_gen` | Population size per generation | `20` |
 | `--selection_method` | Parent selection: rank, boltzmann, tournament | `rank` |
 | `--sp` | Selection pressure (rank only) | `1.5` |
 | `--local_search_prob` | Local search probability (memetic only) | `0.35` |
 | `--local_search_evals` | Max local search steps (memetic only) | `12` |
+| `--sigma0` | Initial step size as a fraction of each gene's range (cmaes only) | `0.1` |
+| `--polish_evals` | After the search, refine the best design with Nelder-Mead using up to this many simulations (any algorithm; 0 = off) | `0` |
+| `--opt_seed` | Optimizer random seed (genetic, memetic, cmaes) | `42` |
+| `--no-plots` | Skip the final flight and plots, for batch runs | `off` |
 | `--random-wind` | Use random wind layers (different each run unless seed is set) | `off` |
 | `--strong-wind` | Apply constant 50 m/s wind for drift testing | `off` |
 | `--seed` | Integer seed for reproducible random wind | `None` |
@@ -69,6 +74,9 @@ python main.py [--algo {genetic,memetic,bayesian}] [options]
 Examples:
 
 ```bash
+# CMA-ES, then a 100-simulation local polish (recommended)
+python main.py --algo cmaes --polish_evals 100
+
 # Genetic algorithm, 10 generations, default population
 python main.py --algo genetic --max_gen 10
 
@@ -109,8 +117,10 @@ Generated plots: best fitness, mean fitness with error bars, best apogee, drift 
 # How It Works
 * **Initialization**: The algorithm creates an initial population of random designs within predefined bounds. Bayesian optimizer starts with a few random points before fitting its surrogate model.
 * **Evaluation**: Each design is converted into a RocketPy rocket and simulated in parallel in a standard atmosphere with wind (if specified).
-* **Fitness**: Rewards designs approaching the target apogee (3000 m) with low drift (bonus within 200 m), penalizing stability margins outside 1.5–5.0.
-* **Variation & Selection**: Genetic/memetic algorithms apply crossover, mutation, and selection (memetic adds local random walk). Bayesian optimizer maximizes Expected Improvement via a Gaussian process.
+* **Fitness**: Rewards designs approaching the target apogee (3000 m) with low drift (bonus within 200 m). The static margin must be within `STATIC_MARGIN_RANGE` (1.5–2.0 in `main.py`): designs outside it are not flown and score below every flown design, less so the closer they are to the range.
+* **Variation & Selection**: Genetic/memetic algorithms apply crossover, mutation, and selection (memetic adds local random walk). Bayesian optimizer maximizes Expected Improvement via a Gaussian process. CMA-ES samples each generation from a Gaussian whose mean, step size and covariance adapt toward the best designs, restarting with a doubled population when it converges (IPOP).
+* **Local polish** (`--polish_evals`): Nelder-Mead refinement of the best design after the search, with integer genes held fixed (`polish.py`).
+* **Fin mass**: `RocketBuilder` adjusts dry mass and CG for the fin set relative to a baseline fin set, using assumed fin thickness and density (`FIN_THICKNESS`, `FIN_DENSITY`).
 * **Elitism**: The best individual is carried to the next generation.
 * **Logging**: All evaluated designs are written to a timestamped CSV in `backtests/`.
 
@@ -119,9 +129,6 @@ Generated plots: best fitness, mean fitness with error bars, best apogee, drift 
 * **Change fitness**: Modify `fitness.py` to adjust weights or add objectives.
 * **New wind models**: Add cases in `environment_settings.py`'s `get_environment_parameters()` function.
 * **New algorithm**: Create a class in `algorithms/` that inherits from `OptimizerBase` and implements `run_generation(evaluator)` to be automatically available via `--algo`.
-
-# License
-This project is provided for educational and research purposes. Refer to the RocketPy license for its terms.
 
 # License
 This project is provided for educational and research purposes. Refer to the RocketPy license for its terms.
