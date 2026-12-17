@@ -861,6 +861,29 @@ elif thrust_curve_mode == "peaked":
             0.0,
         )
 
+# ============================================================
+# CSV MODE (thrust curve read from csv)
+# ============================================================
+
+elif thrust_curve_mode == "csv":
+    csv_path = os.path.abspath(THRUST_CSV)
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"CSV for thrust not found : {csv_path}")
+
+    t_csv, F_csv = load_thrust_csv(csv_path)
+    I_cum = np.concatenate(([0.0], np.cumsum(0.5 * (F_csv[1:] + F_csv[:-1]) * np.diff(t_csv))))
+    thrust = float(F_csv.max())
+    total_impulse = float(I_cum[-1])
+    ramp_up_time = ramp_down_time = cutoff_time = 0.0
+    f_shutdown = 0.0
+
+    # TO DO : remplacer dans l'endroit où on print 
+    print(f"CSV thrust : {csv_path} (peak {thrust:.0f} N, impulse {total_impulse:.0f} N.s, duration {t_csv[-1]:.2f} s)")
+
+    # TO DO : wtf ? 
+    phase_times.extend(t_csv.tolist())
+
+
 else:
     raise ValueError(
         f"Unknown thrust_curve_mode: "
