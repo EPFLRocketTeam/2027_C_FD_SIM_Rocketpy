@@ -24,7 +24,7 @@ FILE = OVERRIDES.get("file", "simu.xlsx")
 
 # csv file with thrust in function of time, is used if thrust_curve_mode is "csv" in the excel file
 
-THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_6kN_test.csv")
+THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_curve.csv")
 
 # ============================================================
 # Imports
@@ -2468,7 +2468,6 @@ if write_to_file:
     # output_thrust_curve was already saved above when the thrust curve was plotted.
 else:
     print("write_to_file=False : aucun fichier de sortie écrit.")
-
 
 # Open the first figure; use its Previous and Next buttons to browse all plots.
 if not OVERRIDES:
