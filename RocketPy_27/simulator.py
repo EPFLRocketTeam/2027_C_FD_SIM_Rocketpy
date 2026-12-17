@@ -24,7 +24,7 @@ FILE = OVERRIDES.get("file", "simu.xlsx")
 
 # csv file with thrust in function of time, is used if thrust_curve_mode is "csv" in the excel file
 
-THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_csv.xlsx")
+THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_csv.csv")
 
 # ============================================================
 # Imports
@@ -516,6 +516,23 @@ else:
 
 
 # ============================================================
+# External thrust curve (used only if thrust_curve_mode == "csv")
+# ============================================================
+if thrust_curve_mode == "csv":
+    csv_path = os.path.abspath(THRUST_CSV)
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"CSV for thrust not found : {csv_path}")
+
+    t_csv, F_csv = load_thrust_csv(csv_path)
+    I_cum = np.concatenate(([0.0], np.cumsum(0.5 * (F_csv[1:] + F_csv[:-1]) * np.diff(t_csv))))
+    thrust = float(F_csv.max())
+    total_impulse = float(I_cum[-1])
+    ramp_up_time = ramp_down_time = cutoff_time = 0.0
+    f_shutdown = 0.0
+    print(f"CSV thrust : {csv_path} (peak {thrust:.0f} N, impulse {total_impulse:.0f} N.s, duration {t_csv[-1]:.2f} s)")
+
+
+# ============================================================
 # Propulsion reference quantities
 # ============================================================
 
@@ -866,29 +883,29 @@ elif thrust_curve_mode == "peaked":
 # ============================================================
 
 elif thrust_curve_mode == "csv":
-    csv_path = os.path.abspath(THRUST_CSV)
-    if not os.path.exists(csv_path):
-        raise FileNotFoundError(f"CSV for thrust not found : {csv_path}")
 
-    t_csv, F_csv = load_thrust_csv(csv_path)
-    I_cum = np.concatenate(([0.0], np.cumsum(0.5 * (F_csv[1:] + F_csv[:-1]) * np.diff(t_csv))))
-    thrust = float(F_csv.max())
-    total_impulse = float(I_cum[-1])
-    ramp_up_time = ramp_down_time = cutoff_time = 0.0
-    f_shutdown = 0.0
+    F_derating = F_full_thrust
+    t_rampup_end = 0.0
+    t_ramp_down = t_shutdown = t_cutoff_end = float(t_csv[-1])
+    main_phase_duration = float(t_csv[-1])
+    main_impulse_total = total_impulse
 
-    # TO DO : remplacer dans l'endroit où on print 
-    print(f"CSV thrust : {csv_path} (peak {thrust:.0f} N, impulse {total_impulse:.0f} N.s, duration {t_csv[-1]:.2f} s)")
+    def main_impulse_elapsed(t):
+        t = np.clip(np.asarray(t, dtype=float), t_csv[0], t_csv[-1])
+        k = np.clip(np.searchsorted(t_csv, t, side="right") - 1, 0, len(t_csv) - 2)
+        dt = t - t_csv[k]
+        slope = (F_csv[k + 1] - F_csv[k]) / (t_csv[k + 1] - t_csv[k])
+        return I_cum[k] + F_csv[k] * dt + 0.5 * slope * dt**2
 
-    # TO DO : wtf ? 
-    phase_times.extend(t_csv.tolist())
+    def evaluate_thrust(t):
+        return np.interp(np.asarray(t, dtype=float), t_csv, F_csv, left=0.0, right=0.0)
 
 
 else:
     raise ValueError(
         f"Unknown thrust_curve_mode: "
         f"{thrust_curve_mode!r} "
-        "(expected 'constant' or 'peaked')."
+        "(expected 'constant', 'peaked' or 'csv')."
     )
 
 
@@ -915,6 +932,9 @@ phase_times = [
 
 if thrust_curve_mode == "peaked":
     phase_times.append(t_derate_end)
+
+if thrust_curve_mode == "csv":
+    phase_times.extend(t_csv.tolist())
 
 t_total = np.unique(
     np.concatenate(
