@@ -22,6 +22,9 @@ it.
 OVERRIDES = globals().get("MC_OVERRIDES", {})
 FILE = OVERRIDES.get("file", "simu.xlsx")
 
+# csv file with thrust in function of time, is used if thrust_curve_mode is "csv" in the excel file
+
+THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_csv.xlsx")
 
 # ============================================================
 # Imports
@@ -214,6 +217,33 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 RESULTS_DIR = os.path.join(DATA_DIR, "results")
 os.makedirs(RESULTS_DIR, exist_ok=True)
+
+def load_thrust_csv(path):
+    """ Load a thrust curve (time, thrust) from a CSV file.
+        The delimiter (',' or ';') is detected automatically, decimal commas are accepted, and non-numeric lines (headers, blanks) are skipped.
+        Time is shifted so that the first sample is at t = 0.
+        Negative thrust values are clipped to 0 N.
+        Samples whose time does not strictly increase are dropped (required for interpolation).
+        If the last thrust value is not 0 N, a final 0 N point is appended 0.01 s later.
+    """
+    with open(path, newline="") as f:
+        lines = f.read().splitlines()
+    delim = ";" if "\n".join(lines[:20]).count(";") > "\n".join(lines[:20]).count(",") else ","
+    rows = []
+    for line in lines:
+        p = line.strip().split(delim)
+        try:
+            rows.append([float(p[0].replace(",", ".")), float(p[1].replace(",", "."))])
+        except (ValueError, IndexError):
+            continue 
+    d = np.array(rows)
+    t, F = d[:, 0] - d[0, 0], np.maximum(d[:, 1], 0.0)
+    keep = np.concatenate(([True], np.diff(t) > 0)) 
+    t, F = t[keep], F[keep]
+    if F[-1] > 0:
+        t, F = np.append(t, t[-1] + 0.01), np.append(F, 0.0)
+    return t, F
+
 
 struct = OVERRIDES.get("struct") or read_structure(FILE)
 prop = OVERRIDES.get("prop") or read_propellant(FILE)

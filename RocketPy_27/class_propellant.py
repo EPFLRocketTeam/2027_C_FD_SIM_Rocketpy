@@ -27,7 +27,7 @@ class Propellant:
     total_impulse: float = 40500.0
 
     # THRUST CURVE MODEL
-    thrust_curve_mode: str = "constant"  # "constant" or "peaked"
+    thrust_curve_mode: str = "constant"  # "constant", "peaked" or "csv"
     derated_thrust: float = (
         0.0  # [N] post-peak plateau, used only in "peaked" mode;
         # 0 defaults to 85% of the peak thrust.
@@ -199,11 +199,11 @@ def read_propellant(filepath: str | Path, sheet_name: str = SHEET_NAME) -> Prope
     if unknown:
         print(f"Warning [Propellant]: champs ignorés (inconnus) : {unknown}")
 
-    if file_values.get("thrust_curve_mode") not in (None, "constant", "peaked"):
+    if file_values.get("thrust_curve_mode") not in (None, "constant", "peaked", "csv"):
         print(
             f"Warning [Propellant]: "
             f"thrust_curve_mode={file_values['thrust_curve_mode']!r} "
-            "invalide (attendu 'constant' ou 'peaked'), retombe sur 'constant'."
+            "invalide (attendu 'constant', 'peaked' ou 'csv'), retombe sur 'constant'."
         )
         file_values["thrust_curve_mode"] = "constant"
 
