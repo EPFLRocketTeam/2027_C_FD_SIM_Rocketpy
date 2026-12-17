@@ -20,6 +20,7 @@ import sys
 #
 # Example: create a directory named "v1" containing a copy of the template,
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
+
 OVERRIDES = globals().get("MC_OVERRIDES", {})
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _DEFAULT_FILES = (
@@ -235,9 +236,13 @@ if not os.path.exists(FILE):
 DATA_DIR = os.path.dirname(os.path.abspath(FILE)) or "."
 os.makedirs(DATA_DIR, exist_ok=True)
 
+RESULTS_DIR = os.path.join(DATA_DIR, "results")
+os.makedirs(RESULTS_DIR, exist_ok=True)
+
 struct = OVERRIDES.get("struct") or read_structure(FILE)
 prop = OVERRIDES.get("prop") or read_propellant(FILE)
 params = OVERRIDES.get("params") or read_parameters(FILE)
+
 
 # Structure
 mode_CoM = struct.mode_CoM
@@ -1684,7 +1689,7 @@ fig.tight_layout()
 if write_to_file and output_thrust_curve:
     fig.savefig(
         os.path.join(
-            DATA_DIR,
+            RESULTS_DIR,
             f"{version}_thrust_curve.png",
         ),
         dpi=150,
@@ -1703,7 +1708,7 @@ else:
 # ------------------------------------------------------------
 
 eng_filename = os.path.join(
-    DATA_DIR,
+    RESULTS_DIR,
     f"B3_{version}.eng",
 )
 
@@ -1765,12 +1770,12 @@ def write_ullage_csv(
 
 
 ethanol_csv_path = os.path.join(
-    DATA_DIR,
+    RESULTS_DIR,
     f"ethanol_ullage_data_{version}.csv",
 )
 
 lox_csv_path = os.path.join(
-    DATA_DIR,
+    RESULTS_DIR,
     f"lox_ullage_data_{version}.csv",
 )
 
@@ -1836,12 +1841,12 @@ if np.any(m_copv_eth_vs_time < 0.0):
 
 
 copv_lox_csv_path = os.path.join(
-    DATA_DIR,
+    RESULTS_DIR,
     f"copv_lox_mass_vs_time_{version}.csv",
 )
 
 copv_eth_csv_path = os.path.join(
-    DATA_DIR,
+    RESULTS_DIR,
     f"copv_eth_mass_vs_time_{version}.csv",
 )
 
@@ -2079,12 +2084,13 @@ if not np.isclose(
 # ============================================================
 # Rocket
 # ============================================================
+
 drag_curve = "cd_mach.csv"
 if "cd_factor" in OVERRIDES:
     data = np.loadtxt(drag_curve, delimiter=",", skiprows=1)
     data[:, 1] *= OVERRIDES["cd_factor"]
     drag_curve = data.tolist()
-firehorn2 = Rocket(
+rocket_sim = Rocket(
     radius=r_rocket,
     mass=m_dry,
     inertia=(Ix, Iy, Iz),
@@ -2095,22 +2101,22 @@ firehorn2 = Rocket(
 )
 
 
-firehorn2.add_cm_eccentricity(x=0, y=y_cm)
-firehorn2.add_motor(motor=B3, position=0)
+rocket_sim.add_cm_eccentricity(x=0, y=y_cm)
+rocket_sim.add_motor(motor=B3, position=0)
 
-firehorn2.set_rail_buttons(
+rocket_sim.set_rail_buttons(
     lower_button_position=pos_inf_rb,
     upper_button_position=pos_sup_rb,
 )
 
-firehorn2.add_nose(
+rocket_sim.add_nose(
     length=l_nosecone,
     kind="powerseries",
     power=0.5,
     position=Nosecone.z + l_nosecone,
 )
 
-firehorn2.add_trapezoidal_fins(
+rocket_sim.add_trapezoidal_fins(
     n=int(n_fins),
     span=env_fins,
     root_chord=rc_fins,
@@ -2120,14 +2126,14 @@ firehorn2.add_trapezoidal_fins(
     sweep_length=sweep_l_fins,
 )
 
-firehorn2.add_tail(
+rocket_sim.add_tail(
     top_radius=top_r_bt,
     bottom_radius=bottom_r_bt,
     length=l_bt,
     position=Boattail.length,
 )
 
-firehorn2.add_parachute(
+rocket_sim.add_parachute(
     name="reefed",
     cd_s=reefing.reefed_cd_s if reefing else drag_coeff_para_reefed,
     trigger="apogee",
@@ -2136,7 +2142,7 @@ firehorn2.add_parachute(
     noise=(0, 0, 0),
 )
 
-firehorn2.add_parachute(
+rocket_sim.add_parachute(
     name="unreefed",
     cd_s=reefing.open_cd_s if reefing else drag_coeff_para_unreefed,
     trigger=reefing.trigger_altitude if reefing else trig_alt_para,
@@ -2145,7 +2151,7 @@ firehorn2.add_parachute(
     noise=(0, 0, 0),
 )
 
-capture_rocketpy_figure(firehorn2.draw)
+capture_rocketpy_figure(rocket_sim.draw)
 
 
 # ============================================================
@@ -2192,7 +2198,7 @@ if not save_files:
 # Outputs controlled by the output_* options in the Excel Parameters sheet.
 # ============================================================
 
-# firehorn2.draw()
+# rocket_sim.draw()
 
 print("\n========== FLIGHT SUMMARY ==========")
 print(f"Impulse (nominale, hold-down inclus): {nominal_total_impulse} [Ns]")
@@ -2230,7 +2236,7 @@ print(f"    Wet mass: {m_wet:.2f} [kg]")
 print(f"    Length: {((Nosecone.z + l_nosecone) * 1e3):.2f} [mm]")
 print(f"    Diameter: {(r_rocket * 2 * 1e3):.2f} [mm]")
 print(f"    Position CG (from tip): {((L_rocket - z_cm) * 1e3):.2f} [mm]")
-print(f"    Position CP (from tip): {((L_rocket - firehorn2.cp_position(0)) * 1e3):.2f} [mm]")
+print(f"    Position CP (from tip): {((L_rocket - rocket_sim.cp_position(0)) * 1e3):.2f} [mm]")
 print(f"    Stability margin (off rail): {flight.out_of_rail_stability_margin:.2f}")
 print(f"    Velocity off the rail: {flight.out_of_rail_velocity:.2f} [m/s]")
 print(f"    Max. acceleration: {(flight.max_acceleration/9.81):.2f} [G]")
@@ -2333,7 +2339,7 @@ if write_to_file:
         plt.legend()
         plt.grid(True, alpha=0.3)
         plt.savefig(
-            os.path.join(DATA_DIR, f"euler_angles_{version}.png"),
+            os.path.join(RESULTS_DIR, f"euler_angles_{version}.png"),
             dpi=150,
             bbox_inches="tight",
         )
@@ -2349,7 +2355,7 @@ if write_to_file:
         plt.title("Stability Margin vs Time")
         plt.grid(True, alpha=0.3)
         plt.savefig(
-            os.path.join(DATA_DIR, f"stability_margin_{version}.png"),
+            os.path.join(RESULTS_DIR, f"stability_margin_{version}.png"),
             dpi=150,
             bbox_inches="tight",
         )
@@ -2360,8 +2366,8 @@ if write_to_file:
         # as a function of Mach rather than time,so we evaluate it with
         # the instantaneous Mach to obtain cp(t).
         mach_t = np.array([flight.mach_number(t) for t in t_plot])
-        cp_position = np.array([firehorn2.cp_position(m) for m in mach_t])
-        cg_position = np.array([firehorn2.center_of_mass(t) for t in t_plot])
+        cp_position = np.array([rocket_sim.cp_position(m) for m in mach_t])
+        cg_position = np.array([rocket_sim.center_of_mass(t) for t in t_plot])
         plt.figure(figsize=(9, 5))
         plt.plot(
             t_plot, cp_position, color="darkviolet", label="Center of Pressure (CP)"
@@ -2379,7 +2385,7 @@ if write_to_file:
         plt.legend()
         plt.grid(True, alpha=0.3)
         plt.savefig(
-            os.path.join(DATA_DIR, f"center_of_pressure_{version}.png"),
+            os.path.join(RESULTS_DIR, f"center_of_pressure_{version}.png"),
             dpi=150,
             bbox_inches="tight",
         )
@@ -2468,7 +2474,7 @@ if write_to_file:
         plt.title("Speed vs Time")
         plt.grid(True, alpha=0.3)
         plt.savefig(
-            os.path.join(DATA_DIR, f"velocity_{version}.png"),
+            os.path.join(RESULTS_DIR, f"velocity_{version}.png"),
             dpi=150,
             bbox_inches="tight",
         )
@@ -2483,7 +2489,7 @@ if write_to_file:
         plt.title("Acceleration vs Time")
         plt.grid(True, alpha=0.3)
         plt.savefig(
-            os.path.join(DATA_DIR, f"acceleration_{version}.png"),
+            os.path.join(RESULTS_DIR, f"acceleration_{version}.png"),
             dpi=150,
             bbox_inches="tight",
         )
@@ -2497,3 +2503,4 @@ else:
 # Open the first figure; use its Previous and Next buttons to browse all plots.
 if not OVERRIDES:
     FIGURE_NAVIGATOR.show_first_figure()
+
