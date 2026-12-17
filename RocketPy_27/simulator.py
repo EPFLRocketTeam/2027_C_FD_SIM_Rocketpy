@@ -20,8 +20,11 @@ it.
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
 
 OVERRIDES = globals().get("MC_OVERRIDES", {})
-FILE = OVERRIDES.get("file", "TEMPLATE_SIM/TEMPLATE_SIM.xlsx")
+FILE = OVERRIDES.get("file", "simu.xlsx")
 
+# csv file with thrust in function of time, is used if thrust_curve_mode is "csv" in the excel file
+
+THRUST_CSV = OVERRIDES.get("thrust_csv", "thrust_curve.csv")
 
 # ============================================================
 # Imports
@@ -214,6 +217,33 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 RESULTS_DIR = os.path.join(DATA_DIR, "results")
 os.makedirs(RESULTS_DIR, exist_ok=True)
+
+def load_thrust_csv(path):
+    """ Load a thrust curve (time, thrust) from a CSV file.
+        The delimiter (',' or ';') is detected automatically, decimal commas are accepted, and non-numeric lines (headers, blanks) are skipped.
+        Time is shifted so that the first sample is at t = 0.
+        Negative thrust values are clipped to 0 N.
+        Samples whose time does not strictly increase are dropped (required for interpolation).
+        If the last thrust value is not 0 N, a final 0 N point is appended 0.01 s later.
+    """
+    with open(path, newline="") as f:
+        lines = f.read().splitlines()
+    delim = ";" if "\n".join(lines[:20]).count(";") > "\n".join(lines[:20]).count(",") else ","
+    rows = []
+    for line in lines:
+        p = line.strip().split(delim)
+        try:
+            rows.append([float(p[0].replace(",", ".")), float(p[1].replace(",", "."))])
+        except (ValueError, IndexError):
+            continue 
+    d = np.array(rows)
+    t, F = d[:, 0] - d[0, 0], np.maximum(d[:, 1], 0.0)
+    keep = np.concatenate(([True], np.diff(t) > 0)) 
+    t, F = t[keep], F[keep]
+    if F[-1] > 0:
+        t, F = np.append(t, t[-1] + 0.01), np.append(F, 0.0)
+    return t, F
+
 
 struct = OVERRIDES.get("struct") or read_structure(FILE)
 prop = OVERRIDES.get("prop") or read_propellant(FILE)
@@ -483,6 +513,23 @@ else:
     Iy = 0
     Iz = 0
     raise ValueError("Mode of inertia has to be 0 or 1." "Setting Inertia to 0.")
+
+
+# ============================================================
+# External thrust curve (used only if thrust_curve_mode == "csv")
+# ============================================================
+if thrust_curve_mode == "csv":
+    csv_path = os.path.abspath(THRUST_CSV)
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"CSV for thrust not found : {csv_path}")
+
+    t_csv, F_csv = load_thrust_csv(csv_path)
+    I_cum = np.concatenate(([0.0], np.cumsum(0.5 * (F_csv[1:] + F_csv[:-1]) * np.diff(t_csv))))
+    thrust = float(F_csv.max())
+    total_impulse = float(I_cum[-1])
+    ramp_up_time = ramp_down_time = cutoff_time = 0.0
+    f_shutdown = 0.0
+    print(f"CSV thrust : {csv_path} (peak {thrust:.0f} N, impulse {total_impulse:.0f} N.s, duration {t_csv[-1]:.2f} s)")
 
 
 # ============================================================
@@ -831,11 +878,34 @@ elif thrust_curve_mode == "peaked":
             0.0,
         )
 
+# ============================================================
+# CSV MODE (thrust curve read from csv)
+# ============================================================
+
+elif thrust_curve_mode == "csv":
+
+    F_derating = F_full_thrust
+    t_rampup_end = 0.0
+    t_ramp_down = t_shutdown = t_cutoff_end = float(t_csv[-1])
+    main_phase_duration = float(t_csv[-1])
+    main_impulse_total = total_impulse
+
+    def main_impulse_elapsed(t):
+        t = np.clip(np.asarray(t, dtype=float), t_csv[0], t_csv[-1])
+        k = np.clip(np.searchsorted(t_csv, t, side="right") - 1, 0, len(t_csv) - 2)
+        dt = t - t_csv[k]
+        slope = (F_csv[k + 1] - F_csv[k]) / (t_csv[k + 1] - t_csv[k])
+        return I_cum[k] + F_csv[k] * dt + 0.5 * slope * dt**2
+
+    def evaluate_thrust(t):
+        return np.interp(np.asarray(t, dtype=float), t_csv, F_csv, left=0.0, right=0.0)
+
+
 else:
     raise ValueError(
         f"Unknown thrust_curve_mode: "
         f"{thrust_curve_mode!r} "
-        "(expected 'constant' or 'peaked')."
+        "(expected 'constant', 'peaked' or 'csv')."
     )
 
 
@@ -862,6 +932,9 @@ phase_times = [
 
 if thrust_curve_mode == "peaked":
     phase_times.append(t_derate_end)
+
+if thrust_curve_mode == "csv":
+    phase_times.extend(t_csv.tolist())
 
 t_total = np.unique(
     np.concatenate(
@@ -2396,8 +2469,6 @@ if write_to_file:
 else:
     print("write_to_file=False : aucun fichier de sortie écrit.")
 
-
 # Open the first figure; use its Previous and Next buttons to browse all plots.
 if not OVERRIDES:
     FIGURE_NAVIGATOR.show_first_figure()
-
