@@ -26,6 +26,12 @@ OUTPUT_STRUCTURE = [
     ("Static margin rail exit [c]", "margin_rail"),
     ("STABILITÉ", "TITRE"),
     ("Static margin liftoff [c]", "margin_liftoff"),
+    ("REEFING", "TITRE"),
+    ("Reefing dimensionless number [-]", "reefing_dimensionless_number"),
+    ("Reefed Cd [-]", "reefed_cd"),
+    ("Reefed area [m^2]", "reefed_area"),
+    ("Reefed CdS [m^2]", "reefed_cd_s"),
+    ("Open CdS [m^2]", "open_cd_s"),
 ]
 
 EXTRACTORS = {
@@ -49,6 +55,11 @@ EXTRACTORS = {
     "rail_exit_vel": lambda fl: float(fl.out_of_rail_velocity),
     "margin_liftoff": lambda fl: float(fl.static_margin(0)),
     "margin_rail": lambda fl: float(fl.static_margin(fl.out_of_rail_time)),
+    "reefing_dimensionless_number": lambda fl: float(fl.reefing_summary["dimensionless_number"]),
+    "reefed_cd": lambda fl: float(fl.reefing_summary["reefed_cd"]),
+    "reefed_area": lambda fl: float(fl.reefing_summary["reefed_area"]),
+    "reefed_cd_s": lambda fl: float(fl.reefing_summary["reefed_cd_s"]),
+    "open_cd_s": lambda fl: float(fl.reefing_summary["open_cd_s"]),
 }
 
 

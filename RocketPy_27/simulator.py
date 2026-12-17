@@ -1,5 +1,4 @@
-"""
-simulator.py
+"""simulator.py
 
 FH2/EuRoC simulation script combining the "constant thrust" and "peak thrust"
 versions in one file. The thrust-curve model and requested outputs are selected
@@ -11,6 +10,9 @@ must already exist and be named "{version}_SIM.xlsx" so write_to_file can update
 it.
 """
 
+import os
+import sys
+
 # The data directory is inferred from FILE below. Change FILE for each run; its
 # containing directory becomes the output directory for generated
 # files(.eng, .csv, .png, "{version}_SIM.xlsx").
@@ -19,14 +21,24 @@ it.
 # Example: create a directory named "v1" containing a copy of the template,
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
 OVERRIDES = globals().get("MC_OVERRIDES", {})
-FILE = OVERRIDES.get("file", "simu.xlsx")
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_DEFAULT_FILES = (
+    os.path.join("EuRoC_rapport", "EuRoC_rapport.xlsx"),
+    os.path.join("TEMPLATE_SIM", "TEMPLATE_SIM.xlsx"),
+)
+_requested_file = OVERRIDES.get("file") or os.environ.get("ROCKETPY_FILE")
+if _requested_file:
+    FILE = _requested_file
+else:
+    FILE = next(
+        (
+            candidate
+            for candidate in _DEFAULT_FILES
+            if os.path.exists(os.path.join(_SCRIPT_DIR, candidate))
+        ),
+        "simu.xlsx",
+    )
 
-
-# ============================================================
-# Imports
-# ============================================================
-import sys
-import os
 
 sys.path.append(os.path.join(os.getcwd(), "..", "Excel"))
 
@@ -43,6 +55,8 @@ from class_bay import Bay
 from class_structure import read_structure
 from class_propellant import read_propellant
 from class_parameters import read_parameters
+from class_reefing import read_reefing
+from reefing_flight import ReefingFlight
 
 from rocketpy import (
     Environment,
@@ -208,6 +222,16 @@ try:
 except NameError:
     pass
 
+if not os.path.isabs(FILE):
+    FILE = os.path.abspath(FILE)
+
+if not os.path.exists(FILE):
+    raise FileNotFoundError(
+        f"RocketPy Excel input file not found: {FILE}\n"
+        "Set the ROCKETPY_FILE environment variable, edit FILE in simulator.py, "
+        "or place a workbook at RocketPy_27/EuRoC_rapport/EuRoC_rapport.xlsx."
+    )
+
 DATA_DIR = os.path.dirname(os.path.abspath(FILE)) or "."
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -247,6 +271,11 @@ m_rebay = struct.m_rebay
 drag_coeff_para_reefed = struct.drag_coeff_para_reefed
 drag_coeff_para_unreefed = struct.drag_coeff_para_unreefed
 trig_alt_para = struct.trig_alt_para
+
+try:
+    reefing = read_reefing(FILE)
+except ValueError:
+    reefing = None
 l_nosecone = struct.l_nosecone
 m_nosecone = struct.m_nosecone
 r_int = struct.r_int
@@ -311,6 +340,7 @@ output_general = params.output_general
 output_euler_angles = params.output_euler_angles
 output_stability = params.output_stability
 output_trajectory = params.output_trajectory
+output_descent_phases = params.output_descent_phases
 output_velocity = params.output_velocity
 output_acceleration = params.output_acceleration
 output_thrust_curve = params.output_thrust_curve
@@ -2099,19 +2129,19 @@ firehorn2.add_tail(
 
 firehorn2.add_parachute(
     name="reefed",
-    cd_s=drag_coeff_para_reefed,
+    cd_s=reefing.reefed_cd_s if reefing else drag_coeff_para_reefed,
     trigger="apogee",
     sampling_rate=100,
-    lag=7,
+    lag=reefing.reef_lag if reefing else 7,
     noise=(0, 0, 0),
 )
 
 firehorn2.add_parachute(
     name="unreefed",
-    cd_s=drag_coeff_para_unreefed,
-    trigger=trig_alt_para,
+    cd_s=reefing.open_cd_s if reefing else drag_coeff_para_unreefed,
+    trigger=reefing.trigger_altitude if reefing else trig_alt_para,
     sampling_rate=100,
-    lag=0,
+    lag=reefing.unreefed_lag if reefing else 0,
     noise=(0, 0, 0),
 )
 
@@ -2121,13 +2151,17 @@ capture_rocketpy_figure(firehorn2.draw)
 # ============================================================
 # Flight
 # ============================================================
-flight = Flight(
+flight = ReefingFlight(
     rocket=firehorn2,
     rail_length=l_rail,
     environment=env,
     inclination=inclination_rail,
     heading=heading_rail,
 )
+
+if reefing:
+    flight.reefing_summary = reefing.summary()
+    print("Reefing configuration:", flight.reefing_summary)
 
 
 # ============================================================
@@ -2169,6 +2203,16 @@ print(f"Time to apogee: {(t_break + flight.apogee_time):.3f} [s]")
 print(f"Max Mach: {flight.max_mach_number:.3f} [-]")
 print(f"Max acceleration: {flight.max_acceleration:.2f} [m/s^2]")
 print(f"Out of rail velocity: {flight.out_of_rail_velocity:.2f} [m/s]")
+print("Post-apogee phases:")
+print(f"  Free fall: {flight.apogee_time:.3f} s to first parachute inflation")
+for trigger_time, parachute in sorted(flight.parachute_events, key=lambda event: event[0]):
+    inflation_time = trigger_time + parachute.lag
+    print(
+        f"  {parachute.name}: trigger {trigger_time:.3f} s, "
+        f"inflation {inflation_time:.3f} s, "
+        f"altitude {flight.altitude(trigger_time):.1f} m"
+    )
+print(f"  Final descent: last parachute inflation to {flight.t_final:.3f} s")
 
 # print(f"Burn time: {t_cutoff_end:.3f} [s]")
 # print(f"Out of rail time: {(t_break + flight.out_of_rail_time):.3f} [s]")
@@ -2341,7 +2385,7 @@ if write_to_file:
         )
         show_figure_non_blocking()
 
-    if output_trajectory:
+    if output_trajectory or output_descent_phases:
         altitude = np.array([flight.altitude(t) for t in t_plot])
         plt.figure(figsize=(9, 5))
         plt.plot(t_plot, altitude, color="steelblue")
@@ -2355,6 +2399,65 @@ if write_to_file:
             bbox_inches="tight",
         )
         show_figure_non_blocking()
+
+        if output_descent_phases:
+            # RocketPy stores parachute trigger times in flight-local time.
+            # The parachute phase starts after its deployment lag.
+            apogee_time = float(flight.apogee_time)
+            events = sorted(flight.parachute_events, key=lambda event: event[0])
+            phase_events = []
+            for trigger_time, parachute in events:
+                inflation_time = float(trigger_time + parachute.lag)
+                phase_events.append((float(trigger_time), inflation_time, parachute.name))
+
+            descent_end = float(flight.t_final * 0.999)
+            descent_times = np.linspace(apogee_time, descent_end, max(2, int(n_points)))
+            descent_altitude = np.array([flight.altitude(t) for t in descent_times])
+            descent_speed = np.array([flight.speed(t) for t in descent_times])
+
+            reefed_start = phase_events[0][1] if phase_events else apogee_time
+            unreefed_start = phase_events[1][1] if len(phase_events) > 1 else descent_end
+
+            fig, axes = plt.subplots(2, 1, figsize=(10, 8), sharex=True)
+            for ax in axes:
+                ax.axvspan(apogee_time, reefed_start, color="lightgray", alpha=0.45, label="Free fall")
+                ax.axvspan(reefed_start, unreefed_start, color="cornflowerblue", alpha=0.20, label="Reefed")
+                ax.axvspan(unreefed_start, descent_end, color="mediumseagreen", alpha=0.18, label="Unreefed")
+                ax.axvline(apogee_time, color="black", linestyle="--", linewidth=1, label="Apogee")
+
+            axes[0].plot(descent_times, descent_altitude, color="steelblue", linewidth=1.5)
+            axes[0].set_ylabel("Altitude AGL [m]")
+            axes[0].set_title("Post-Apogee Recovery Phases")
+            axes[0].grid(True, alpha=0.3)
+
+            axes[1].plot(descent_times, descent_speed, color="darkorange", linewidth=1.5)
+            axes[1].set_xlabel("Time [s]")
+            axes[1].set_ylabel("Speed [m/s]")
+            axes[1].grid(True, alpha=0.3)
+
+            for trigger_time, inflation_time, name in phase_events:
+                for ax in axes:
+                    ax.axvline(trigger_time, color="crimson", linestyle=":", linewidth=1)
+                    ax.axvline(inflation_time, color="darkgreen", linestyle="-.", linewidth=1)
+                axes[0].annotate(
+                    f"{name} trigger",
+                    xy=(trigger_time, float(flight.altitude(trigger_time))),
+                    xytext=(5, 8),
+                    textcoords="offset points",
+                    fontsize=8,
+                    color="crimson",
+                )
+
+            handles, labels = axes[0].get_legend_handles_labels()
+            unique = dict(zip(labels, handles))
+            axes[0].legend(unique.values(), unique.keys(), loc="best", fontsize=8)
+            fig.tight_layout()
+            fig.savefig(
+                os.path.join(DATA_DIR, f"descent_phases_{version}.png"),
+                dpi=150,
+                bbox_inches="tight",
+            )
+            show_figure_non_blocking()
 
     if output_velocity:
         speed = np.array([flight.speed(t) for t in t_plot])

@@ -30,6 +30,7 @@ class Parameters:
     output_euler_angles: bool = False  # euler_angles.png
     output_stability: bool = False  # stability_margin.png
     output_trajectory: bool = False  # trajectory.png
+    output_descent_phases: bool = True  # post-apogee phase plot
     output_velocity: bool = False  # velocity.png
     output_acceleration: bool = False  # acceleration.png
     output_thrust_curve: bool = False  # thrust_curve.png
