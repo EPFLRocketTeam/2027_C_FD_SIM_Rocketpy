@@ -20,7 +20,7 @@ it.
 # rename it to "v1.xlsx", and set FILE = "v1/v1.xlsx" below.
 
 OVERRIDES = globals().get("MC_OVERRIDES", {})
-FILE = OVERRIDES.get("file", "TEMPLATE_SIM/TEMPLATE_SIM.xlsx")
+FILE = OVERRIDES.get("file", "simu.xlsx")
 
 
 # ============================================================
